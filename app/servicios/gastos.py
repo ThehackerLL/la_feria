@@ -11,10 +11,18 @@ Reglas:
   edita la base por fuera, `verificar()` lo detecta.
 - Para anotar, la caja de hoy tiene que estar abierta.
 
+Nombres (conceptos y personas): las sugerencias salen de una LISTA propia
+(tabla gasto_nombres), no de lo que se escribió en los gastos. Un nombre nuevo
+entra a la lista cuando se anota un gasto con él (la pantalla pregunta antes).
+El dueño puede agregar, quitar y UNIR nombres («Luis luma» → «Luis Lumart»): los
+gastos viejos no se tocan, pero se muestran con el nombre bueno.
+
 Para la caja del día: lo gastado ese día menos lo anulado ese día (así los días
 ya cerrados no cambian si un gasto se anula después).
 """
+import difflib
 import hashlib
+import unicodedata
 from datetime import date, datetime, timedelta
 
 from app.servicios import seguridad
@@ -45,6 +53,17 @@ CREATE TABLE IF NOT EXISTS gastos_anulados (
     motivo   TEXT NOT NULL,
     usuario  TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS gasto_nombres (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    tipo      TEXT NOT NULL CHECK (tipo IN ('concepto', 'persona')),
+    categoria TEXT NOT NULL DEFAULT '',
+    nombre    TEXT NOT NULL,
+    clave     TEXT NOT NULL,
+    activo    INTEGER NOT NULL DEFAULT 1,
+    unido_a   INTEGER REFERENCES gasto_nombres(id),
+    usos      INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (tipo, categoria, clave)
+);
 CREATE TRIGGER IF NOT EXISTS gastos_no_cambiar BEFORE UPDATE ON gastos
 BEGIN
     SELECT RAISE(ABORT, 'Un gasto no se puede modificar: se anula.');
@@ -71,6 +90,7 @@ _CAMPOS = ("fecha", "concepto", "para", "categoria", "monto", "usuario")
 def preparar(con):
     """Crea las tablas si todavía no existen."""
     con.executescript(_TABLAS)
+    _poblar_nombres(con)
     return con
 
 
@@ -136,8 +156,7 @@ def efectivo_en_caja(hoy=None, con=None):
         r = caja.resumen_dia(hoy, c)
         if r["efectivo_esperado"] is None:
             return None
-        # La caja todavía no resta los gastos por sí sola.
-        return round(r["efectivo_esperado"] - gastado_en_dia(hoy, c), 2)
+        return r["efectivo_esperado"]            # la caja ya descuenta los gastos
 
 
 # ------------------------------------------------------------------- anotar
@@ -159,6 +178,9 @@ def registrar(concepto, para, categoria, monto, ahora=None, con=None):
         if dia is None or dia["estado"] != caja.ABIERTA:
             raise ValueError("Abre la caja de hoy (pestaña Caja y reportes) "
                              "para anotar gastos.")
+        concepto = _resolver(c, "concepto", concepto, categoria)
+        if para:
+            para = _resolver(c, "para", para)
         disponible = efectivo_en_caja(fecha[:10], c)
         fila = {"fecha": fecha, "concepto": concepto, "para": para,
                 "categoria": categoria, "monto": monto,
@@ -196,36 +218,222 @@ def anular(gasto_id, motivo, ahora=None, con=None):
                   (gasto_id, _ahora(ahora), motivo, seguridad.nombre_usuario()))
 
 
-# ------------------------------------------------- lo que ya se escribió antes
-def _usados(columna, con=None):
-    """Valores distintos de una columna, del más reciente al más antiguo
-    (sin repetir aunque cambien mayúsculas o minúsculas)."""
+# ------------------------------------------------------ lista de nombres
+def _clave(texto):
+    """Para comparar: sin mayúsculas, tildes ni espacios de más."""
+    t = unicodedata.normalize("NFD", str(texto).lower())
+    t = "".join(ch for ch in t if not unicodedata.combining(ch))
+    return " ".join(t.split())
+
+
+def _sin_espacios(texto):
+    return _clave(texto).replace(" ", "")
+
+
+def _ambito(columna, categoria):
+    """(tipo, categoria) con que se guarda en la lista."""
+    if columna == "concepto":
+        return "concepto", categoria or ""
+    return "persona", ""
+
+
+def _poblar_nombres(c):
+    """La primera vez, arma la lista con lo que ya se había anotado (sin los
+    gastos anulados). El dueño la limpia después con Unir / Quitar."""
+    if c.execute("SELECT 1 FROM gasto_nombres LIMIT 1").fetchone():
+        return
+    if not c.execute("SELECT 1 FROM gastos LIMIT 1").fetchone():
+        return
+    for f in c.execute(
+            "SELECT g.concepto, g.para, g.categoria FROM gastos g "
+            "WHERE NOT EXISTS (SELECT 1 FROM gastos_anulados a "
+            "WHERE a.gasto_id = g.id) ORDER BY g.id").fetchall():
+        _resolver(c, "concepto", f["concepto"], f["categoria"])
+        if f["para"]:
+            _resolver(c, "para", f["para"])
+
+
+def _fila(c, tipo, categoria, clave):
+    return c.execute("SELECT * FROM gasto_nombres WHERE tipo = ? AND categoria = ? "
+                     "AND clave = ?", (tipo, categoria, clave)).fetchone()
+
+
+def _destino(c, fila):
+    """Sigue las uniones hasta el nombre que quedó (puede estar quitado)."""
+    vistos = set()
+    while fila is not None and fila["unido_a"] is not None and fila["id"] not in vistos:
+        vistos.add(fila["id"])
+        fila = c.execute("SELECT * FROM gasto_nombres WHERE id = ?",
+                         (fila["unido_a"],)).fetchone()
+    return fila
+
+
+def _resolver(c, columna, valor, categoria=None):
+    """Nombre que se guarda: el de la lista si ya existe (aunque se haya escrito
+    distinto en mayúsculas, tildes o unido a otro); si es nuevo, lo agrega."""
+    tipo, cat = _ambito(columna, categoria)
+    valor = " ".join(str(valor).split())
+    clave = _clave(valor)
+    fila = _fila(c, tipo, cat, clave)
+    destino = _destino(c, fila) if fila else None
+    if destino is not None and destino["activo"]:
+        c.execute("UPDATE gasto_nombres SET usos = usos + 1 WHERE id = ?",
+                  (destino["id"],))
+        return destino["nombre"]
+    if fila is None:
+        c.execute("INSERT INTO gasto_nombres (tipo, categoria, nombre, clave, usos) "
+                  "VALUES (?, ?, ?, ?, 1)", (tipo, cat, valor, clave))
+    else:                                  # estaba quitado: vuelve a la lista
+        c.execute("UPDATE gasto_nombres SET nombre = ?, activo = 1, unido_a = NULL, "
+                  "usos = usos + 1 WHERE id = ?", (valor, fila["id"]))
+    return valor
+
+
+def _activos(columna, categoria, c):
+    tipo, cat = _ambito(columna, categoria)
+    if tipo == "concepto" and not categoria:      # sin categoría: todas
+        vistos, filas = set(), []
+        for f in c.execute(
+                "SELECT * FROM gasto_nombres WHERE tipo = 'concepto' AND activo = 1 "
+                "AND unido_a IS NULL ORDER BY usos DESC, clave"):
+            if f["clave"] not in vistos:
+                vistos.add(f["clave"])
+                filas.append(f)
+        return filas
+    return c.execute(
+        "SELECT * FROM gasto_nombres WHERE tipo = ? AND categoria = ? "
+        "AND activo = 1 AND unido_a IS NULL ORDER BY usos DESC, clave",
+        (tipo, cat)).fetchall()
+
+
+def _usados(columna, categoria=None, con=None):
     with _usar(con) as c:
         preparar(c)
-        return [f["valor"] for f in c.execute(
-            f"SELECT {columna} AS valor, MAX(id) AS ultimo FROM gastos "
-            f"WHERE {columna} <> '' GROUP BY lower({columna}) "
-            "ORDER BY ultimo DESC")]
+        return [f["nombre"] for f in _activos(columna, categoria, c)]
 
 
-def conceptos_usados(con=None):
-    """Conceptos que ya se anotaron (para ofrecerlos al escribir)."""
-    return _usados("concepto", con)
+def conceptos_usados(categoria=None, con=None):
+    """Conceptos de la lista (de esa categoría), los más usados primero."""
+    return _usados("concepto", categoria, con)
 
 
 def personas_usadas(con=None):
-    """Nombres de «para quién» que ya se anotaron."""
-    return _usados("para", con)
+    """Nombres de «para quién» de la lista, los más usados primero."""
+    return _usados("para", None, con)
 
 
-def categoria_de(concepto, con=None):
-    """Categoría con la que se anotó la última vez ese concepto ('' si es nuevo)."""
+def existe(columna, valor, categoria=None, con=None):
+    """El nombre de la lista que corresponde a lo escrito, o '' si es nuevo."""
+    valor = (valor or "").strip()
+    if not valor:
+        return ""
+    tipo, cat = _ambito(columna, categoria)
     with _usar(con) as c:
         preparar(c)
-        f = c.execute("SELECT categoria FROM gastos WHERE lower(concepto) = ? "
-                      "ORDER BY id DESC LIMIT 1",
-                      ((concepto or "").strip().lower(),)).fetchone()
-        return f["categoria"] if f else ""
+        fila = _fila(c, tipo, cat, _clave(valor))
+        destino = _destino(c, fila) if fila else None
+        return destino["nombre"] if destino is not None and destino["activo"] else ""
+
+
+def parecido(columna, valor, categoria=None, con=None):
+    """Si lo escrito es NUEVO pero casi igual a un nombre de la lista, devuelve
+    ese nombre; si no, ''.
+
+    Sirve para avisar de errores de escritura: «Luis Lumar» → «Luis Lumart»,
+    y de nombres incompletos o con algo de más: «Luis» o «Luis Lumart Rojas»
+    → «Luis Lumart»."""
+    valor = (valor or "").strip()
+    if not valor or existe(columna, valor, categoria, con):
+        return ""
+    existentes = _usados(columna, categoria, con)
+    bajo = _sin_espacios(valor)
+    for x in existentes:                    # uno empieza como el otro
+        otro = _sin_espacios(x)
+        if min(len(otro), len(bajo)) >= 3 and (
+                otro.startswith(bajo) or bajo.startswith(otro)):
+            return x
+    cerca = difflib.get_close_matches(bajo, [_sin_espacios(x) for x in existentes],
+                                      n=1, cutoff=0.82)
+    if not cerca:
+        return ""
+    return next(x for x in existentes if _sin_espacios(x) == cerca[0])
+
+
+# --------------------------------------- administrar la lista (el dueño)
+def nombres_todos(con=None):
+    """Todos los nombres vigentes: dicts con id, tipo, categoria, nombre, usos."""
+    with _usar(con) as c:
+        preparar(c)
+        return [dict(f) for f in c.execute(
+            "SELECT id, tipo, categoria, nombre, usos FROM gasto_nombres "
+            "WHERE activo = 1 AND unido_a IS NULL "
+            "ORDER BY tipo DESC, categoria, clave")]
+
+
+def agregar_nombre(tipo, nombre, categoria="", con=None):
+    """Agrega un nombre a la lista (tipo: 'concepto' o 'persona')."""
+    nombre = " ".join((nombre or "").split())
+    if tipo not in ("concepto", "persona"):
+        raise ValueError("Elige si es un concepto o una persona.")
+    if not nombre:
+        raise ValueError("Nombre: escribe el nombre.")
+    if len(nombre) > 60:
+        raise ValueError("Nombre: máximo 60 letras.")
+    if tipo == "concepto" and categoria not in CATEGORIAS:
+        raise ValueError("Categoría: elige una de la lista.")
+    columna = "concepto" if tipo == "concepto" else "para"
+    with _usar(con) as c:
+        preparar(c)
+        if existe(columna, nombre, categoria, c):
+            raise ValueError("Ese nombre ya está en la lista.")
+        _resolver(c, columna, nombre, categoria)
+        c.execute("UPDATE gasto_nombres SET usos = 0 WHERE tipo = ? AND "
+                  "categoria = ? AND clave = ?",
+                  (*_ambito(columna, categoria), _clave(nombre)))
+
+
+def _vigente(c, id_):
+    f = c.execute("SELECT * FROM gasto_nombres WHERE id = ? AND activo = 1 "
+                  "AND unido_a IS NULL", (id_,)).fetchone()
+    if f is None:
+        raise ValueError("Ese nombre ya no está en la lista.")
+    return f
+
+
+def quitar_nombre(id_, con=None):
+    """Deja de sugerir ese nombre. Los gastos ya anotados no cambian."""
+    with _usar(con) as c:
+        preparar(c)
+        _vigente(c, id_)
+        c.execute("UPDATE gasto_nombres SET activo = 0 WHERE id = ?", (id_,))
+
+
+def unir_nombres(origen_id, destino_id, con=None):
+    """«origen» pasa a ser «destino»: deja de sugerirse y sus gastos viejos se
+    muestran con el nombre de destino."""
+    if origen_id == destino_id:
+        raise ValueError("Elige dos nombres distintos.")
+    with _usar(con) as c:
+        preparar(c)
+        o, d = _vigente(c, origen_id), _vigente(c, destino_id)
+        if (o["tipo"], o["categoria"]) != (d["tipo"], d["categoria"]):
+            raise ValueError("Solo se pueden unir nombres de la misma lista.")
+        c.execute("UPDATE gasto_nombres SET unido_a = ?, activo = 0 WHERE id = ?",
+                  (d["id"], o["id"]))
+        c.execute("UPDATE gasto_nombres SET unido_a = ? WHERE unido_a = ?",
+                  (d["id"], o["id"]))
+        c.execute("UPDATE gasto_nombres SET usos = usos + ? WHERE id = ?",
+                  (o["usos"], d["id"]))
+
+
+def _nombres_para_mostrar(c):
+    """{(tipo, categoria, clave): nombre bueno} para mostrar gastos viejos."""
+    mapa = {}
+    for f in c.execute("SELECT * FROM gasto_nombres").fetchall():
+        d = _destino(c, f)
+        if d is not None and d["activo"]:
+            mapa[(f["tipo"], f["categoria"], f["clave"])] = d["nombre"]
+    return mapa
 
 
 # ---------------------------------------------------------------- consultas
@@ -256,8 +464,13 @@ def listar(periodo="hoy", hoy=None, limite=LIMITE, con=None):
     with _usar(con) as c:
         preparar(c)
         filas = []
+        mapa = _nombres_para_mostrar(c)
         for f in c.execute(sql, args).fetchall():
             d = dict(f)
+            d["concepto"] = mapa.get(("concepto", d["categoria"], _clave(d["concepto"])),
+                                     d["concepto"])
+            if d["para"]:
+                d["para"] = mapa.get(("persona", "", _clave(d["para"])), d["para"])
             d["anulado"] = d["anulado_en"] is not None
             d["estado"] = "Anulado" if d["anulado"] else "-"
             filas.append(d)

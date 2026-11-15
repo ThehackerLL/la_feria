@@ -3,6 +3,13 @@ bolsas, transporte…).
 
 - Cualquier usuario anota un gasto; queda su cuenta como «Anotado por».
 - Todo gasto sale del efectivo de la caja de hoy.
+- Se elige primero la categoría; Concepto ofrece solo los nombres de esa
+  categoría (Servicios: luz, agua…). «Para quién» ofrece las personas. Salen de
+  una lista de nombres, no de lo escrito en los gastos.
+- Si lo escrito no está en la lista, pregunta antes de agregarlo; si se parece a
+  uno que ya existe, pregunta cuál es el bueno. Cerrar la pregunta (X o Esc)
+  CANCELA: no se anota nada y el formulario queda como estaba.
+- El botón «Nombres» (lo puede abrir cualquier usuario) agrega, quita y une nombres.
 - Sin contraseña solo se ven los gastos de hoy. El historial (7 días, este mes,
   todas) y sus totales piden la contraseña del dueño; al salir de la pestaña se
   vuelve a bloquear.
@@ -13,19 +20,21 @@ import customtkinter as ctk
 from app.interfaz import estilos as e
 from app.interfaz.clave_dueno import DialogoClaveDueno
 from app.interfaz.componentes import (Alerta, Campo, CampoLista, Tabla,
-                                      TarjetaResumen, boton)
+                                      TarjetaResumen, _Dialogo, boton)
 from app.interfaz.dialogo_formulario import pedir_formulario
+from app.interfaz.nombres_gastos import VentanaNombres
 from app.servicios import caja, gastos, seguridad
 from app.utilidades.formato import moneda
 
 _COLUMNAS = [
-    ("fecha", "Fecha y hora", 130, "w"),
+    ("fecha", "Fecha y hora", 120, "w"),
     ("usuario", "Anotado por", 150, "w"),
     ("concepto", "Concepto", 180, "w", True),
     ("para", "Para quién", 130, "w"),
     ("categoria", "Categoría", 100, "w"),
     ("monto", "Monto", 90, "e"),
     ("estado", "Estado", 90, "w"),
+    ("motivo", "Motivo", 200, "w"),
 ]
 
 
@@ -61,22 +70,23 @@ class PantallaGastos(ctk.CTkFrame):
         self._texto_caja.pack(fill="x", padx=14)
         fila = ctk.CTkFrame(tarjeta, fg_color="transparent")
         fila.pack(fill="x", padx=14, pady=(6, 12))
-        # Concepto y «Para quién» recuerdan lo ya escrito: se escribe una vez y
-        # después sale en la lista (igual que las categorías de Inventario).
-        self.f_concepto = CampoLista(fila, "Concepto (desayuno, luz, bolsas…)",
-                                     ancho=260)
-        self.f_concepto.pack(side="left", padx=(0, 10))
-        self.f_concepto.caja.configure(command=lambda _v: self._poner_categoria())
-        self.f_concepto.caja.bind("<Return>", lambda _ev: self._poner_categoria(True))
-        self.f_para = CampoLista(fila, "Para quién (opcional)", ancho=170)
-        self.f_para.pack(side="left", padx=(0, 10))
-        self.f_categoria = CampoLista(fila, "Categoría", gastos.CATEGORIAS, ancho=150)
+        # Primero la categoría: Concepto solo ofrece lo ya anotado en ESA categoría
+        # (en «Servicios»: luz, agua…; no desayuno). Concepto y «Para quién»
+        # recuerdan lo escrito: se escribe una vez y después sale en la lista.
+        self.f_categoria = CampoLista(fila, "Categoría", gastos.CATEGORIAS, ancho=140)
         self.f_categoria.poner(gastos.CATEGORIAS[0])
         self.f_categoria.pack(side="left", padx=(0, 10))
+        self.f_categoria.caja.configure(command=lambda _v: self._cargar_sugerencias())
+        self.f_concepto = CampoLista(fila, "Concepto (desayuno, luz, bolsas…)",
+                                     ancho=250)
+        self.f_concepto.pack(side="left", padx=(0, 10))
+        self.f_concepto.caja.bind("<Return>", lambda _ev: self.f_para.caja.focus_set())
+        self.f_para = CampoLista(fila, "Para quién (opcional)", ancho=170)
+        self.f_para.pack(side="left", padx=(0, 10))
+        self.f_para.caja.bind("<Return>", lambda _ev: self.f_monto.foco())
         self.f_monto = Campo(fila, "Monto (S/)", ancho=110)
         self.f_monto.pack(side="left", padx=(0, 10))
         self.f_monto.al_enter(self._anotar)
-        self.f_para.caja.bind("<Return>", lambda _ev: self.f_monto.foco())
         self.b_anotar = boton(fila, "Anotar gasto", self._anotar, "ok", ancho=130)
         self.b_anotar.pack(side="left", pady=(18, 0))
 
@@ -107,6 +117,8 @@ class PantallaGastos(ctk.CTkFrame):
         self._cuenta.pack(side="left", padx=(8, 0))
         self.b_anular = boton(fila, "Anular gasto", self._anular, "peligro", ancho=130)
         self.b_anular.pack(side="right")
+        self.b_nombres = boton(fila, "Nombres", self._nombres, "secundario", ancho=110)
+        self.b_nombres.pack(side="right", padx=(0, 8))
         self.b_anular.configure(state="disabled")
         self._alerta_sello = ctk.CTkLabel(
             self, text="", anchor="w", justify="left", wraplength=900,
@@ -117,19 +129,51 @@ class PantallaGastos(ctk.CTkFrame):
         self.tabla.al_elegir(self._elegir_fila)
 
     # --------------------------------------------------------------- acciones
-    def _poner_categoria(self, pasar=False):
-        """Si el concepto ya se anotó antes, pone la misma categoría."""
-        categoria = gastos.categoria_de(self.f_concepto.obtener())
-        if categoria:
-            self.f_categoria.poner(categoria)
-        if pasar:
-            self.f_para.caja.focus_set()
-
     def _cargar_sugerencias(self):
-        self.f_concepto.cambiar_valores(gastos.conceptos_usados())
+        """Concepto: lo anotado en la categoría elegida. Para quién: todos."""
+        self.f_concepto.cambiar_valores(
+            gastos.conceptos_usados(self.f_categoria.obtener()))
         self.f_para.cambiar_valores(gastos.personas_usadas())
 
+    def _confirmar_nombres(self):
+        """Antes de anotar: un nombre nuevo se agrega a la lista solo si se
+        confirma, y uno parecido a otro pregunta cuál es el bueno. Devuelve
+        False si se cancela (X, Esc o «Cancelar»): entonces no se anota nada."""
+        categoria = self.f_categoria.obtener()
+        for columna, campo, lista in (
+                ("concepto", self.f_concepto, f"la lista de «{categoria}»"),
+                ("para", self.f_para, "la lista de personas")):
+            escrito = " ".join(campo.obtener().split())
+            if not escrito:
+                continue
+            bueno = gastos.existe(columna, escrito, categoria)
+            if bueno:
+                campo.poner(bueno)            # misma persona, otra escritura
+                continue
+            parecido = gastos.parecido(columna, escrito, categoria)
+            if parecido:
+                dialogo = _Dialogo(
+                    self, "¿Es el mismo?",
+                    f"Escribiste «{escrito}», pero ya existe «{parecido}».",
+                    [("Cancelar", "secundario", False),
+                     (f"Es otro: agregar «{escrito}»", "secundario", "nuevo"),
+                     (f"Usar «{parecido}»", "principal", "usar")])
+            else:
+                dialogo = _Dialogo(
+                    self, "¿Agregar a la lista?",
+                    f"«{escrito}» es nuevo. ¿Lo agrego a {lista}?",
+                    [("Cancelar", "secundario", False),
+                     ("Agregar", "principal", "nuevo")])
+            self.wait_window(dialogo)
+            if not dialogo.resultado:
+                return False
+            campo.poner(parecido if dialogo.resultado == "usar" else escrito)
+        return True
+
     def _anotar(self):
+        if not self._confirmar_nombres():
+            self.alerta.mostrar("No se anotó el gasto.", "aviso", 4)
+            return
         try:
             g = gastos.registrar(self.f_concepto.obtener(), self.f_para.obtener(),
                                  self.f_categoria.obtener(), self.f_monto.obtener())
@@ -137,8 +181,8 @@ class PantallaGastos(ctk.CTkFrame):
             self.alerta.mostrar(str(error), "error", 6)
             return
         for campo in (self.f_concepto, self.f_para, self.f_monto):
-            campo.limpiar()
-        self.f_concepto.foco()
+            campo.limpiar()            # la categoría se queda: suele repetirse
+        self.f_concepto.caja.focus_set()     # (CampoLista no tiene foco())
         if g["aviso"]:
             self.alerta.mostrar(g["aviso"], "aviso", 8)
         else:
@@ -166,6 +210,11 @@ class PantallaGastos(ctk.CTkFrame):
         if evento.widget is self:        # solo cuando se oculta la pestaña
             self._historial = False
             self._periodo = "hoy"
+
+    def _nombres(self):
+        """Administrar la lista de nombres: la puede abrir cualquier usuario."""
+        self.wait_window(VentanaNombres(self))
+        self.refrescar()
 
     def _elegir_fila(self, _id):
         self.b_anular.configure(state="normal")
@@ -208,7 +257,7 @@ class PantallaGastos(ctk.CTkFrame):
         self.tabla.cargar([
             (f["id"], (_fecha_hora(f["fecha"]), f["usuario"] or "-", f["concepto"],
                        f["para"] or "-", f["categoria"], moneda(f["monto"]),
-                       f["estado"]),
+                       f["estado"], f["motivo"] or ""),
              "peligro" if f["anulado"] else "")
             for f in self._filas])
         self.b_anular.configure(state="disabled")
