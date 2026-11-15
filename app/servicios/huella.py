@@ -246,10 +246,43 @@ def listar(periodo="hoy", hoy=None, limite=LIMITE, con=None):
             d["estado"], d["color"] = _estado(d["anulada"], d["devuelto"],
                                               d["cambiado"], d["cantidad"])
             d["anulado"] = "No" if d["estado"] == "-" else "Sí"
+            # Unidades de esta línea que se anularon / se cambiaron
+            d["unid_anuladas"] = (d["cantidad"] if d["anulada"]
+                                  else min(d["devuelto"], d["cantidad"]))
+            d["unid_cambiadas"] = (0 if d["anulada"]
+                                   else min(d["cambiado"], d["cantidad"]))
             d["ganancia"] = round(
                 d["cantidad"] * (d["precio"] - d["costo"]) - d["descuento"], 2)
             filas.append(d)
         return filas
+
+
+def totales(filas):
+    """Las cifras de arriba de la pantalla, calculadas con las líneas de listar().
+
+    Lo anulado o devuelto NO cuenta en vendido, ganancia ni productos vendidos:
+    se muestra aparte. Un producto cambiado sigue contando (la venta sigue en
+    pie; solo cambió qué se llevó el cliente).
+    Devuelve: productos (unidades), vendido, ganancia, anulados (unidades),
+    valor_anulado y cambios (unidades).
+    """
+    productos = anulados = cambios = 0
+    vendido = ganancia = valor_anulado = 0.0
+    for f in filas:
+        c = f["cantidad"]
+        if c <= 0:
+            continue
+        a = f["unid_anuladas"]
+        v = c - a
+        productos += v
+        anulados += a
+        cambios += f["unid_cambiadas"]
+        vendido += v * f["precio"] - f["descuento"] * v / c
+        ganancia += v * (f["precio"] - f["costo"]) - f["descuento"] * v / c
+        valor_anulado += a * f["precio"] - f["descuento"] * a / c
+    return {"productos": productos, "vendido": round(vendido, 2),
+            "ganancia": round(ganancia, 2), "anulados": anulados,
+            "valor_anulado": round(valor_anulado, 2), "cambios": cambios}
 
 
 def verificar(con=None):
