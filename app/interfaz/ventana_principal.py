@@ -21,6 +21,7 @@ PESTANAS = [
     ("Proveedores", "proveedores", "PantallaProveedores", "Etapa 1"),
     ("Envíos", "envios", "PantallaEnvios", "Etapa 5"),
     ("Caja y reportes", "caja", "PantallaCaja", "Etapa 4"),
+    ("Gastos", "gastos", "PantallaGastos", "Etapa 7"),
     ("Clientes", "clientes", "PantallaClientes", "Etapa 5"),
     ("Huella digital", "huella", "PantallaHuella", "Etapa 6"),
     ("Configuración", "configuracion", "PantallaConfiguracion", "Etapa 6"),

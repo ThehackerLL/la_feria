@@ -174,3 +174,5 @@ def crear_tablas():
         _agregar_columnas(con)
         from app.servicios import huella      # tabla protegida de ventas
         huella.preparar(con, rellenar=True)
+        from app.servicios import gastos      # gastos del negocio (no se borran)
+        gastos.preparar(con)
