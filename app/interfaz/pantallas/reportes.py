@@ -2,8 +2,9 @@
 
 Se elige el periodo (Hoy, Semana, Mes o Año) y se ve: total vendido, número de
 ventas y ganancia bruta con su comparación contra el periodo anterior, el
-dinero cobrado y pagado, y la tabla día por día (o mes por mes en el año).
-La ganancia está oculta hasta pulsar «Mostrar ganancia».
+dinero cobrado y pagado, los gastos y la tabla día por día (o mes por mes en el
+año). La ganancia bruta y la ganancia neta (ganancia - gastos) están ocultas
+hasta pulsar «Mostrar ganancia»; los gastos se ven siempre.
 """
 import os
 from datetime import date
@@ -33,10 +34,12 @@ COLUMNAS_DINERO = [
     ("monto", "Monto", 110, "e"),
 ]
 COLUMNAS_DIAS = [
-    ("fecha", "Fecha", 110, "w", True),
-    ("ventas", "Ventas", 75, "e"),
-    ("vendido", "Vendido", 105, "e"),
-    ("ganancia", "Ganancia", 105, "e"),
+    ("fecha", "Fecha", 90, "w", True),
+    ("ventas", "Ventas", 60, "e"),
+    ("vendido", "Vendido", 95, "e"),
+    ("ganancia", "Ganancia", 95, "e"),
+    ("gastos", "Gastos", 85, "e"),
+    ("neta", "Neta", 95, "e"),
 ]
 
 
@@ -153,12 +156,13 @@ class PantallaReportes(ctk.CTkFrame):
         self._tarjetas = {}
         for i, (clave, titulo) in enumerate([
                 ("vendido", "Total vendido"), ("ventas", "Número de ventas"),
-                ("ganancia", "Ganancia bruta"), ("ticket", "Venta promedio")]):
+                ("ganancia", "Ganancia bruta"), ("gastos", "Gastos"),
+                ("neta", "Ganancia neta"), ("ticket", "Venta promedio")]):
             fila.grid_columnconfigure(i, weight=1, uniform="tarjeta")
             t = TarjetaResumen(fila, titulo)
             t.grid(row=0, column=i, sticky="ew",
                    padx=(0 if i == 0 else e.ESPACIO // 2,
-                         0 if i == 3 else e.ESPACIO // 2))
+                         0 if i == 5 else e.ESPACIO // 2))
             self._tarjetas[clave] = t
 
     # ------------------------------------------------------------- izquierda
@@ -168,13 +172,13 @@ class PantallaReportes(ctk.CTkFrame):
         ctk.CTkLabel(izq, text="Comparación con el periodo anterior", anchor="w",
                      font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")
                      ).pack(fill="x", pady=(0, 6))
-        self.t_comparacion = Tabla(izq, COLUMNAS_COMPARACION, alto=3)
+        self.t_comparacion = Tabla(izq, COLUMNAS_COMPARACION, alto=5)
         self.t_comparacion.pack(fill="x")
         _sin_barra(self.t_comparacion)
         ctk.CTkLabel(izq, text="Dinero cobrado y pagado", anchor="w",
                      font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")
                      ).pack(fill="x", pady=(e.MARGEN, 6))
-        self.t_dinero = Tabla(izq, COLUMNAS_DINERO, alto=6)
+        self.t_dinero = Tabla(izq, COLUMNAS_DINERO, alto=7)
         self.t_dinero.pack(fill="x")
         _sin_barra(self.t_dinero)
         for t in (self.t_comparacion, self.t_dinero):
@@ -215,6 +219,9 @@ class PantallaReportes(ctk.CTkFrame):
         self._tarjetas["ventas"].actualizar(entero(r["ventas"]))
         self._tarjetas["ganancia"].actualizar(
             ("S/ " + OCULTO) if not self._ver_ganancia else moneda(r["ganancia"]))
+        self._tarjetas["gastos"].actualizar(moneda(r["gastos"]))
+        self._tarjetas["neta"].actualizar(
+            ("S/ " + OCULTO) if not self._ver_ganancia else moneda(r["ganancia_neta"]))
         self._tarjetas["ticket"].actualizar(moneda(r["ticket_promedio"]))
 
         # comparación
@@ -226,7 +233,11 @@ class PantallaReportes(ctk.CTkFrame):
             ("n", ("Número de ventas", entero(r["ventas"]), entero(a["ventas"]),
                    _cambio(c["ventas"])), ""),
             ("g", ("Ganancia bruta", gan(r["ganancia"]), gan(a["ganancia"]),
-                   _cambio(c["ganancia"]) if self._ver_ganancia else OCULTO), "")])
+                   _cambio(c["ganancia"]) if self._ver_ganancia else OCULTO), ""),
+            ("x", ("Gastos", moneda(r["gastos"]), moneda(a["gastos"]),
+                   _cambio(c["gastos"])), ""),
+            ("t", ("Ganancia neta", gan(r["ganancia_neta"]), gan(a["ganancia_neta"]),
+                   _cambio(c["ganancia_neta"]) if self._ver_ganancia else OCULTO), "")])
 
         # dinero cobrado y pagado
         self.t_dinero.cargar([
@@ -237,7 +248,8 @@ class PantallaReportes(ctk.CTkFrame):
             ("4", ("   de eso: abonos y cuotas de clientes",
                    moneda(r["abonos_cobrados"])), "suave"),
             ("5", ("Pagos efectuados (compras y cuotas)", moneda(r["pagado_total"])), ""),
-            ("6", ("   de eso: cuotas a proveedores", moneda(r["cuotas_pagadas"])), "suave")])
+            ("6", ("   de eso: cuotas a proveedores", moneda(r["cuotas_pagadas"])), "suave"),
+            ("7", ("Gastos (salen del efectivo de la caja)", moneda(r["gastos"])), "")])
 
         # día por día, o mes por mes en el año
         if p == "año":
@@ -247,12 +259,14 @@ class PantallaReportes(ctk.CTkFrame):
             for m in reversed(reportes.meses_del_año(hoy.year)[:hoy.month]):
                 filas.append((m["mes"], (
                     _MESES[m["mes"] - 1], entero(m["ventas"]), moneda(m["vendido"]),
-                    gan(m["ganancia"])), "" if m["ventas"] else "suave"))
+                    gan(m["ganancia"]), moneda(m["gastos"]), gan(m["ganancia_neta"])),
+                    "" if m["ventas"] or m["gastos"] else "suave"))
         else:
             self._titulo_der.configure(text="Día por día")
             self.t_dias.arbol.heading("fecha", text="Fecha")
             filas = [(d["fecha"], (
                 fecha_corta(d["fecha"]), entero(d["ventas"]), moneda(d["vendido"]),
-                gan(d["ganancia"])), "" if d["ventas"] else "suave")
+                gan(d["ganancia"]), moneda(d["gastos"]), gan(d["ganancia_neta"])),
+                "" if d["ventas"] or d["gastos"] else "suave")
                 for d in reportes.dias_del_periodo(p, hoy)]
         self.t_dias.cargar(filas)

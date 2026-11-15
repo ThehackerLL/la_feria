@@ -447,34 +447,84 @@ def _desde(periodo, hoy):
     return None
 
 
+def _filas(c, desde, hasta, limite):
+    """Gastos (el más nuevo primero) entre dos fechas 'AAAA-MM-DD' (None = sin
+    límite), con su estado y con los nombres buenos (los unidos)."""
+    sql = ("SELECT g.id, g.fecha, g.concepto, g.para, g.categoria, g.monto, "
+           "g.usuario, a.fecha AS anulado_en, a.motivo, a.usuario AS anulado_por "
+           "FROM gastos g LEFT JOIN gastos_anulados a ON a.gasto_id = g.id "
+           "WHERE 1 = 1 ")
+    args = []
+    if desde:
+        sql += "AND substr(g.fecha, 1, 10) >= ? "
+        args.append(desde)
+    if hasta:
+        sql += "AND substr(g.fecha, 1, 10) <= ? "
+        args.append(hasta)
+    sql += "ORDER BY g.id DESC LIMIT ?"
+    args.append(limite)
+    mapa = _nombres_para_mostrar(c)
+    filas = []
+    for f in c.execute(sql, args).fetchall():
+        d = dict(f)
+        d["concepto"] = mapa.get(("concepto", d["categoria"], _clave(d["concepto"])),
+                                 d["concepto"])
+        if d["para"]:
+            d["para"] = mapa.get(("persona", "", _clave(d["para"])), d["para"])
+        d["anulado"] = d["anulado_en"] is not None
+        d["estado"] = "Anulado" if d["anulado"] else "-"
+        filas.append(d)
+    return filas
+
+
 def listar(periodo="hoy", hoy=None, limite=LIMITE, con=None):
     """Gastos del periodo (el más nuevo primero), con su estado."""
     if periodo not in PERIODOS:
         raise ValueError("Periodo desconocido.")
-    desde = _desde(periodo, hoy)
-    sql = ("SELECT g.id, g.fecha, g.concepto, g.para, g.categoria, g.monto, "
-           "g.usuario, a.fecha AS anulado_en, a.motivo, a.usuario AS anulado_por "
-           "FROM gastos g LEFT JOIN gastos_anulados a ON a.gasto_id = g.id ")
-    args = []
-    if desde:
-        sql += "WHERE substr(g.fecha, 1, 10) >= ? "
-        args.append(desde)
-    sql += "ORDER BY g.id DESC LIMIT ?"
-    args.append(limite)
     with _usar(con) as c:
         preparar(c)
-        filas = []
-        mapa = _nombres_para_mostrar(c)
-        for f in c.execute(sql, args).fetchall():
-            d = dict(f)
-            d["concepto"] = mapa.get(("concepto", d["categoria"], _clave(d["concepto"])),
-                                     d["concepto"])
-            if d["para"]:
-                d["para"] = mapa.get(("persona", "", _clave(d["para"])), d["para"])
-            d["anulado"] = d["anulado_en"] is not None
-            d["estado"] = "Anulado" if d["anulado"] else "-"
-            filas.append(d)
-        return filas
+        return _filas(c, _desde(periodo, hoy), None, limite)
+
+
+def en_rango(desde, hasta, con=None):
+    """Gastos entre dos fechas (date), anulados incluidos y marcados. Sirve para
+    la hoja «Gastos» del Excel."""
+    with _usar(con) as c:
+        preparar(c)
+        return _filas(c, _dia(desde), _dia(hasta), 10 ** 9)
+
+
+def total_en_rango(desde, hasta, con=None):
+    """Lo gastado entre dos fechas (date), sin contar los gastos anulados."""
+    with _usar(con) as c:
+        preparar(c)
+        return round(c.execute(
+            "SELECT COALESCE(SUM(g.monto), 0) FROM gastos g "
+            "WHERE substr(g.fecha, 1, 10) BETWEEN ? AND ? AND NOT EXISTS "
+            "(SELECT 1 FROM gastos_anulados a WHERE a.gasto_id = g.id)",
+            (_dia(desde), _dia(hasta))).fetchone()[0], 2)
+
+
+def por_dia(desde, hasta, con=None):
+    """{'AAAA-MM-DD': total} de los gastos vigentes entre dos fechas."""
+    with _usar(con) as c:
+        preparar(c)
+        return {f["dia"]: round(f["t"], 2) for f in c.execute(
+            "SELECT substr(g.fecha, 1, 10) AS dia, SUM(g.monto) AS t FROM gastos g "
+            "WHERE substr(g.fecha, 1, 10) BETWEEN ? AND ? AND NOT EXISTS "
+            "(SELECT 1 FROM gastos_anulados a WHERE a.gasto_id = g.id) "
+            "GROUP BY dia", (_dia(desde), _dia(hasta)))}
+
+
+def por_categoria(desde, hasta, con=None):
+    """{categoría: total} de los gastos vigentes entre dos fechas."""
+    with _usar(con) as c:
+        preparar(c)
+        return {f["categoria"]: round(f["t"], 2) for f in c.execute(
+            "SELECT g.categoria, SUM(g.monto) AS t FROM gastos g "
+            "WHERE substr(g.fecha, 1, 10) BETWEEN ? AND ? AND NOT EXISTS "
+            "(SELECT 1 FROM gastos_anulados a WHERE a.gasto_id = g.id) "
+            "GROUP BY g.categoria ORDER BY t DESC", (_dia(desde), _dia(hasta)))}
 
 
 def resumen(periodo="hoy", hoy=None, con=None):

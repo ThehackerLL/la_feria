@@ -7,7 +7,9 @@ su propia fecha. Lo único que guarda es la apertura y el cierre de cada día
 
 El día es el del calendario: a las 00:00 empieza uno nuevo.
 
-Efectivo esperado = apertura + efectivo cobrado - efectivo pagado.
+Efectivo esperado = apertura + efectivo cobrado - efectivo pagado - gastos.
+Los gastos (pestaña Gastos) salen siempre del efectivo; un gasto anulado vuelve
+a la caja del día en que se anuló, así los días cerrados no cambian.
 Yape/Plin, transferencia y tarjeta no entran al cajón: se llaman "digital".
 Las ventas a crédito cuentan como vendidas el día que se hicieron; el dinero
 cuenta el día que realmente se cobra (abono inicial o cuota).
@@ -191,6 +193,9 @@ def resumen_dia(hoy=None, con=None):
     cobrado_ventas = suma("cobrado_ventas")
     efectivo = por[FORMA_EFECTIVO]
     apertura = dia["apertura"] if dia else None
+    from app.servicios import gastos             # (evita un import circular)
+    with _usar(con) as c:
+        gastos_dia = gastos.gastado_en_dia(f, c)
     return {
         "fecha": f, "dia": dia,
         "ventas": ventas["n"], "vendido": vendido,
@@ -207,8 +212,9 @@ def resumen_dia(hoy=None, con=None):
         "digital_cobrado": suma("cobrado", FORMAS_DIGITALES),
         "digital_pagado": suma("pagado", FORMAS_DIGITALES),
         "apertura": apertura,
+        "gastos": gastos_dia,
         "efectivo_esperado": (None if apertura is None else round(
-            apertura + efectivo["cobrado"] - efectivo["pagado"], 2)),
+            apertura + efectivo["cobrado"] - efectivo["pagado"] - gastos_dia, 2)),
     }
 
 

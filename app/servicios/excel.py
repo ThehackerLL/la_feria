@@ -6,8 +6,9 @@ siempre lleva ganancia: la pantalla pide la contraseña del dueño para exportar
 En las demás hojas, los costos y la ganancia solo se incluyen si
 `con_costos=True` (la pantalla lo pide cuando la ganancia está visible).
 
-Hojas: Resumen, Día por día (o Mes por mes), Ventas, Más vendidos,
-Productos parados y Cierres de caja.
+Hojas: Resumen, Día por día (o Mes por mes), Ventas, Gastos, Más vendidos,
+Productos parados y Cierres de caja. Los gastos siempre salen; la ganancia neta
+(ganancia - gastos) solo con `con_costos=True`, igual que la ganancia.
 """
 from datetime import date, datetime
 
@@ -16,7 +17,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from app import config
-from app.servicios import caja, reportes, respaldos, tienda
+from app.servicios import caja, gastos, reportes, respaldos, tienda
 
 FUENTE = "Arial"
 AZUL, GRIS = "2B4C8C", "E6E9EE"
@@ -102,6 +103,12 @@ def _hoja_resumen(wb, r, con_costos):
     if con_costos:
         filas.append(("Ganancia bruta", r["ganancia"], r["anterior"]["ganancia"],
                       _cambio(r["cambio"]["ganancia"])))
+    filas.append(("Gastos", r["gastos"], r["anterior"]["gastos"],
+                  _cambio(r["cambio"]["gastos"])))
+    if con_costos:
+        filas.append(("Ganancia neta (ganancia bruta - gastos)", r["ganancia_neta"],
+                      r["anterior"]["ganancia_neta"],
+                      _cambio(r["cambio"]["ganancia_neta"])))
     fin = _tabla(ws, 4, ["Comparación", "Ahora", antes, "Cambio"], filas,
                  [None, DINERO, DINERO, "+0.0%;-0.0%;0.0%"], [54, 18, 18, 14])
     ws.cell(row=5 + 1, column=2).number_format = "0"      # número de ventas, sin S/
@@ -111,7 +118,8 @@ def _hoja_resumen(wb, r, con_costos):
               ("Total cobrado", r["cobrado_total"]),
               ("   de eso: abonos y cuotas de clientes", r["abonos_cobrados"]),
               ("Pagos efectuados (compras y cuotas a proveedores)", r["pagado_total"]),
-              ("   de eso: cuotas a proveedores", r["cuotas_pagadas"])]
+              ("   de eso: cuotas a proveedores", r["cuotas_pagadas"]),
+              ("Gastos (salen del efectivo de la caja)", r["gastos"])]
     fin = _tabla(ws, fin + 1, ["Dinero cobrado y pagado", "Monto"], dinero, [None, DINERO])
     ws.cell(row=fin + 1, column=1,
             value=("Este reporte incluye costos y ganancia." if con_costos else
@@ -124,18 +132,24 @@ def _hoja_dias(wb, periodo, con_costos, hoy):
     if periodo == "año":
         ws = wb.create_sheet("Mes por mes")
         _titulo(ws, "Mes por mes")
-        filas = [(_MESES[m["mes"] - 1], m["ventas"], m["vendido"], m["pagado"]
-                  ) + ((m["ganancia"],) if con_costos else ())
+        cab = (["Mes", "Ventas", "Vendido", "Compras pagadas"]
+               + (["Ganancia"] if con_costos else []) + ["Gastos"]
+               + (["Ganancia neta"] if con_costos else []))
+        filas = [[_MESES[m["mes"] - 1], m["ventas"], m["vendido"], m["pagado"]]
+                 + ([m["ganancia"]] if con_costos else []) + [m["gastos"]]
+                 + ([m["ganancia_neta"]] if con_costos else [])
                  for m in reportes.meses_del_año(_fecha(hoy).year)[:_fecha(hoy).month]]
-        cab = ["Mes", "Ventas", "Vendido", "Compras pagadas"] + (["Ganancia"] if con_costos else [])
     else:
         ws = wb.create_sheet("Día por día")
         _titulo(ws, "Día por día")
-        filas = [(_dmy(d["fecha"]), d["ventas"], d["vendido"]) + ((d["ganancia"],) if con_costos else ())
+        cab = (["Fecha", "Ventas", "Vendido"] + (["Ganancia"] if con_costos else [])
+               + ["Gastos"] + (["Ganancia neta"] if con_costos else []))
+        filas = [[_dmy(d["fecha"]), d["ventas"], d["vendido"]]
+                 + ([d["ganancia"]] if con_costos else []) + [d["gastos"]]
+                 + ([d["ganancia_neta"]] if con_costos else [])
                  for d in reportes.dias_del_periodo(periodo, hoy)]
-        cab = ["Fecha", "Ventas", "Vendido"] + (["Ganancia"] if con_costos else [])
     fmts = [None, "0"] + [DINERO] * (len(cab) - 2)
-    fin = _tabla(ws, 3, cab, filas, fmts, [18, 10, 16, 18, 16])
+    fin = _tabla(ws, 3, cab, filas, fmts, [18, 10, 16, 18, 16, 16, 16])
     total = ["Total", sum(f[1] for f in filas)] + [round(sum(f[j] for f in filas), 2)
                                                   for j in range(2, len(cab))]
     for j, v in enumerate(total, 1):
@@ -169,6 +183,39 @@ def _hoja_ventas(wb, periodo, hoy):
             c = ws.cell(row=fin, column=j, value=round(sum(f[j - 1] for f in filas), 2))
             c.number_format = DINERO
         _negrita_fila(ws, fin, len(cab))
+    ws.freeze_panes = "A5"
+    _pagina(ws)
+
+
+def _hoja_gastos(wb, periodo, hoy):
+    """Los gastos del periodo, anulados incluidos (marcados); los totales no
+    cuentan los anulados."""
+    desde, hasta, _, _ = reportes.rango(periodo, hoy)
+    ws = wb.create_sheet("Gastos")
+    _titulo(ws, "Gastos del periodo",
+            "Salen del efectivo de la caja. Los anulados aparecen marcados y no "
+            "suman en los totales.")
+    todos = gastos.en_rango(desde, hasta)
+    filas = [[_dmy(g["fecha"]), str(g["fecha"])[11:16], g["usuario"] or "—",
+              g["concepto"], g["para"] or "—", g["categoria"], g["monto"],
+              "Anulado" if g["anulado"] else "—", g["motivo"] or ""]
+             for g in reversed(todos)]            # del más antiguo al más nuevo
+    cab = ["Fecha", "Hora", "Anotado por", "Concepto", "Para quién", "Categoría",
+           "Monto", "Estado", "Motivo"]
+    fmts = [None, None, None, None, None, None, DINERO, None, None]
+    fin = _tabla(ws, 4, cab, filas, fmts, [12, 8, 22, 28, 22, 14, 14, 11, 30])
+    if filas:
+        ws.cell(row=fin, column=1, value="Total (sin anulados)")
+        c = ws.cell(row=fin, column=7, value=round(
+            sum(g["monto"] for g in todos if not g["anulado"]), 2))
+        c.number_format = DINERO
+        _negrita_fila(ws, fin, len(cab))
+        por = gastos.por_categoria(desde, hasta)
+        fin = _tabla(ws, fin + 2, ["Por categoría", "", "", "", "", "", "Monto"],
+                     [[cat, "", "", "", "", "", total] for cat, total in por.items()],
+                     [None] * 6 + [DINERO])
+    else:
+        _sin_datos(ws, fin, "No se anotaron gastos en este periodo.")
     ws.freeze_panes = "A5"
     _pagina(ws)
 
@@ -253,6 +300,7 @@ def exportar_reporte(periodo, con_costos=False, hoy=None, carpeta=None):
     _hoja_resumen(wb, r, con_costos)
     _hoja_dias(wb, periodo, con_costos, hoy)
     _hoja_ventas(wb, periodo, hoy)
+    _hoja_gastos(wb, periodo, hoy)
     _hoja_productos(wb, periodo, con_costos, hoy)
     _hoja_cierres(wb, periodo, hoy)
     nombre = {"año": "anio"}.get(periodo, periodo)   # nombre de archivo sin ñ

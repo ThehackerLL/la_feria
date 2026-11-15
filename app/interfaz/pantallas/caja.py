@@ -23,10 +23,10 @@ _MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
           "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
 
 COLUMNAS_COBROS = [
-    ("forma", "", 90, "w", True),
-    ("ventas", "Cobrado en ventas", 160, "e"),
-    ("abonos", "Abonos y cuotas", 145, "e"),
-    ("pagado", "Pagado y devuelto", 140, "e"),
+    ("forma", "", 80, "w", True),
+    ("ventas", "Cobrado en ventas", 140, "e"),
+    ("abonos", "Abonos y cuotas", 130, "e"),
+    ("pagado", "Pagado y devuelto", 130, "e"),
     ("neto", "Neto", 100, "e"),
 ]
 COLUMNAS_HISTORIAL = [
@@ -158,8 +158,8 @@ class VistaCajaDia(ctk.CTkFrame):
         ctk.CTkLabel(self._detalle, text="Cobros y pagos de hoy", anchor="w",
                      font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")
                      ).pack(fill="x", pady=(0, 6))
-        self.t_cobros = Tabla(self._detalle, COLUMNAS_COBROS, alto=2)
-        # Solo son 2 filas: se quita la barra de desplazamiento, que pedía 200 px
+        self.t_cobros = Tabla(self._detalle, COLUMNAS_COBROS, alto=3)
+        # Solo son 3 filas: se quita la barra de desplazamiento, que pedía 200 px
         # de alto y estiraba la tabla.
         for hijo in self.t_cobros.winfo_children():
             if isinstance(hijo, ctk.CTkScrollbar):
@@ -262,13 +262,16 @@ class VistaCajaDia(ctk.CTkFrame):
                     moneda(r["efectivo_cobrado"] - r["efectivo_pagado"])), ""),
             ("di", ("Digital", moneda(dig_ventas), moneda(dig_abonos),
                     moneda(r["digital_pagado"]),
-                    moneda(r["digital_cobrado"] - r["digital_pagado"])), "")])
+                    moneda(r["digital_cobrado"] - r["digital_pagado"])), ""),
+            ("ga", ("Gastos", "—", "—", moneda(r["gastos"]),
+                    moneda(-r["gastos"]) if r["gastos"] else moneda(0)), "")])
         self._credito.configure(
             text=(f"Vendido a crédito hoy y por cobrar: {moneda(r['a_credito'])}"
                   if r["a_credito"] else "Hoy no quedó nada por cobrar de ventas a crédito."))
         self._cuenta.configure(
             text=(f"Apertura {moneda(dia['apertura'])}  +  cobrado {moneda(r['efectivo_cobrado'])}"
-                  f"  −  pagado {moneda(r['efectivo_pagado'])}  =  "
+                  f"  −  pagado {moneda(r['efectivo_pagado'])}"
+                  f"  −  gastos {moneda(r['gastos'])}\n=  "
                   f"esperado {moneda(r['efectivo_esperado'])}"))
         if dia["estado"] == caja.ABIERTA:
             self._cierre.configure(text="")

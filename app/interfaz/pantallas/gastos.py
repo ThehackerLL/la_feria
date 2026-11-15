@@ -13,7 +13,8 @@ bolsas, transporte…).
 - Sin contraseña solo se ven los gastos de hoy. El historial (7 días, este mes,
   todas) y sus totales piden la contraseña del dueño; al salir de la pestaña se
   vuelve a bloquear.
-- Un gasto no se borra: el dueño lo anula (con motivo) y queda en rojo.
+- Un gasto no se borra: cualquier usuario lo anula (con motivo, queda su nombre)
+  y queda en rojo.
 """
 import customtkinter as ctk
 
@@ -27,7 +28,7 @@ from app.servicios import caja, gastos, seguridad
 from app.utilidades.formato import moneda
 
 _COLUMNAS = [
-    ("fecha", "Fecha y hora", 120, "w"),
+    ("fecha", "Fecha y hora", 135, "w"),
     ("usuario", "Anotado por", 150, "w"),
     ("concepto", "Concepto", 180, "w", True),
     ("para", "Para quién", 130, "w"),
@@ -231,12 +232,10 @@ class PantallaGastos(ctk.CTkFrame):
             return
 
         def accion(v):
-            seguridad.comprobar_clave_dueno(v["dueno"])
             gastos.anular(fila["id"], v["motivo"])
         if pedir_formulario(
                 self, "Anular gasto",
-                [("motivo", "Motivo", False),
-                 ("dueno", "Contraseña del dueño", True)],
+                [("motivo", "Motivo", False)],
                 "Anular gasto", accion, peligro=True,
                 texto=f"{fila['concepto']} · {moneda(fila['monto'])}\n"
                       "El gasto no se borra: queda en rojo como anulado y "

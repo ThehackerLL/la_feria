@@ -6,12 +6,16 @@ lunes). Cada uno se compara con el periodo anterior tomando el MISMO tramo
 de días, para que la comparación sea justa: este mes hasta el 21 contra el
 mes pasado hasta el 21.
 
+Los gastos (pestaña Gastos) se restan de la ganancia: «ganancia neta» = ganancia
+bruta - gastos. Los gastos anulados no cuentan.
+
 Las ventas anuladas no suman. Un pago cuenta como "abono/cuota" cuando se
 cobra (o se paga) en un día distinto al de la venta (o compra).
 """
 import calendar
 from datetime import date, datetime, timedelta
 
+from app.servicios import gastos
 from app.servicios.caja import FORMA_EFECTIVO
 from app.servicios.inventario import _usar
 
@@ -121,6 +125,9 @@ def resumen_periodo(periodo, hoy=None, con=None):
         n, vendido, ganancia = _ventas(c, desde, hasta)
         n0, vendido0, ganancia0 = _ventas(c, d_ant, h_ant)
         cobros, pagos = _cobros(c, desde, hasta), _pagos(c, desde, hasta)
+        gastado = gastos.total_en_rango(desde, hasta, c)
+        gastado0 = gastos.total_en_rango(d_ant, h_ant, c)
+    neta, neta0 = round(ganancia - gastado, 2), round(ganancia0 - gastado0, 2)
     return {
         "periodo": periodo, "etiqueta": ETIQUETAS[periodo],
         "desde": desde, "hasta": hasta, "desde_anterior": d_ant, "hasta_anterior": h_ant,
@@ -133,14 +140,18 @@ def resumen_periodo(periodo, hoy=None, con=None):
         "efectivo_pagado": pagos["efectivo"], "digital_pagado": pagos["digital"],
         "pagado_total": round(pagos["efectivo"] + pagos["digital"], 2),
         "cuotas_pagadas": pagos["cuotas"],
-        "anterior": {"ventas": n0, "vendido": vendido0, "ganancia": ganancia0},
+        "gastos": gastado, "ganancia_neta": neta,
+        "anterior": {"ventas": n0, "vendido": vendido0, "ganancia": ganancia0,
+                     "gastos": gastado0, "ganancia_neta": neta0},
         "cambio": {"ventas": _cambio(n, n0), "vendido": _cambio(vendido, vendido0),
-                   "ganancia": _cambio(ganancia, ganancia0)},
+                   "ganancia": _cambio(ganancia, ganancia0),
+                   "gastos": _cambio(gastado, gastado0),
+                   "ganancia_neta": _cambio(neta, neta0)},
     }
 
 
 def meses_del_año(anio=None, con=None):
-    """Para un año: ventas, ganancia y compras de cada mes (12 filas)."""
+    """Para un año: ventas, ganancia, gastos y compras de cada mes (12 filas)."""
     anio = anio or date.today().year
     filas = []
     with _usar(con) as c:
@@ -149,15 +160,18 @@ def meses_del_año(anio=None, con=None):
             hasta = date(anio, mes, calendar.monthrange(anio, mes)[1])
             n, vendido, ganancia = _ventas(c, desde, hasta)
             pagos = _pagos(c, desde, hasta)
+            gastado = gastos.total_en_rango(desde, hasta, c)
             filas.append({"mes": mes, "ventas": n, "vendido": vendido,
-                          "ganancia": ganancia,
+                          "ganancia": ganancia, "gastos": gastado,
+                          "ganancia_neta": round(ganancia - gastado, 2),
                           "pagado": round(pagos["efectivo"] + pagos["digital"], 2)})
     return filas
 
 
 def dias_del_periodo(periodo, hoy=None, con=None):
-    """Ventas, total y ganancia de cada día del periodo (del más reciente al
-    más antiguo). Los días sin ventas también salen, con ceros."""
+    """Ventas, total, ganancia, gastos y ganancia neta de cada día del periodo
+    (del más reciente al más antiguo). Los días sin ventas también salen, con
+    ceros."""
     desde, hasta, _, _ = rango(periodo, hoy)
     with _usar(con) as c:
         ventas = {f["dia"]: (f["n"], f["total"]) for f in c.execute(
@@ -170,13 +184,17 @@ def dias_del_periodo(periodo, hoy=None, con=None):
             "FROM venta_detalle det JOIN ventas v ON v.id = det.venta_id "
             "WHERE v.estado = 'activa' AND substr(v.fecha, 1, 10) BETWEEN ? AND ? "
             "GROUP BY dia", (desde.isoformat(), hasta.isoformat()))}
+        gastados = gastos.por_dia(desde, hasta, c)
     filas = []
     dia = hasta
     while dia >= desde:
         clave = dia.isoformat()
         n, total = ventas.get(clave, (0, 0.0))
+        ganancia = round(total - costos.get(clave, 0.0), 2)
+        gastado = gastados.get(clave, 0.0)
         filas.append({"fecha": clave, "ventas": n, "vendido": round(total, 2),
-                      "ganancia": round(total - costos.get(clave, 0.0), 2)})
+                      "ganancia": ganancia, "gastos": gastado,
+                      "ganancia_neta": round(ganancia - gastado, 2)})
         dia -= timedelta(days=1)
     return filas
 
