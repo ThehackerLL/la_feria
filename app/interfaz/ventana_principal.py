@@ -7,7 +7,7 @@ import customtkinter as ctk
 from app import config
 from app.interfaz import clave_dueno, estilos as e
 from app.interfaz.componentes import _Dialogo, aviso, confirmar
-from app.servicios import creditos, respaldos, seguridad, tienda
+from app.servicios import creditos, pestanas, respaldos, seguridad, tienda
 from app.utilidades.formato import moneda
 from app.interfaz.icono import poner_icono
 
@@ -15,19 +15,20 @@ from app.interfaz.icono import poner_icono
 # Una pantalla solo aparece cuando su archivo ya tiene la clase escrita.
 PESTANAS = [
     ("Ventas", "ventas", "PantallaVentas", "Etapa 2"),
-    ("Inventario", "productos", "PantallaProductos", "Etapa 1"),
+    ("Gastos", "gastos", "PantallaGastos", "Etapa 7"),
     ("Compras", "compras", "PantallaCompras", "Etapa 1"),
+    ("Inventario", "productos", "PantallaProductos", "Etapa 1"),
+    ("Envíos", "envios", "PantallaEnvios", "Etapa 5"),
     ("Crédito", "creditos", "PantallaCreditos", "Etapa 5"),
     ("Proveedores", "proveedores", "PantallaProveedores", "Etapa 1"),
-    ("Envíos", "envios", "PantallaEnvios", "Etapa 5"),
-    ("Caja y reportes", "caja", "PantallaCaja", "Etapa 4"),
-    ("Gastos", "gastos", "PantallaGastos", "Etapa 7"),
     ("Clientes", "clientes", "PantallaClientes", "Etapa 5"),
     ("Huella digital", "huella", "PantallaHuella", "Etapa 6"),
+    ("Caja y reportes", "caja", "PantallaCaja", "Etapa 4"),
     ("Configuración", "configuracion", "PantallaConfiguracion", "Etapa 6"),
 ]
 # Piden la contraseña del dueño al entrar; al salir se vuelven a bloquear.
-PROTEGIDAS = ("Inventario", "Compras", "Huella digital")
+# (Clientes: ningún analista debe ver los datos de los clientes.)
+PROTEGIDAS = ("Inventario", "Compras", "Huella digital", "Clientes")
 PESTANA_INICIAL = "Ventas"       # la pestaña que se ve al abrir el programa
 
 _MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
@@ -71,6 +72,7 @@ class VentanaPrincipal(ctk.CTk):
         self.minsize(1280, 680)
 
         self._botones = {}
+        self._barra = None
         self._pantallas = {}
         self._activa = None
         self._desbloqueada = None      # pestaña protegida abierta ahora
@@ -90,6 +92,7 @@ class VentanaPrincipal(ctk.CTk):
         barra = ctk.CTkFrame(self, corner_radius=0, fg_color=e.COLOR_BARRA,
                              border_width=0)
         barra.pack(fill="x")
+        self._barra = barra
         self._lbl_tienda = ctk.CTkLabel(
             barra, text=tienda.nombre(), text_color=e.COLOR_BARRA_TEXTO,
             font=ctk.CTkFont(size=e.TAM_TITULO, weight="bold"))
@@ -101,8 +104,8 @@ class VentanaPrincipal(ctk.CTk):
                 text_color=e.COLOR_BARRA_TEXTO_SUAVE,
                 font=ctk.CTkFont(weight="bold"),
                 command=lambda n=nombre: self.mostrar(n))
-            boton.pack(side="left", padx=3, pady=12)
             self._botones[nombre] = boton
+        self._poner_botones()
         hoy = date.today()
         ctk.CTkButton(
             barra, text="Cerrar sesión", width=0, height=e.ALTO_CONTROL,
@@ -121,6 +124,19 @@ class VentanaPrincipal(ctk.CTk):
         ctk.CTkFrame(self, height=1, corner_radius=0,
                      fg_color=e.COLOR_BORDE).pack(fill="x")
 
+    def _poner_botones(self):
+        """Coloca los botones de las pestañas en orden, sin los ocultos."""
+        ocultas = pestanas.ocultas()
+        for boton in self._botones.values():
+            boton.pack_forget()
+        for nombre, *_ in PESTANAS:
+            if nombre not in ocultas:
+                self._botones[nombre].pack(side="left", padx=3, pady=12)
+
+    def actualizar_pestanas(self):
+        """Aplica lo elegido en Configuración → Pestañas (ocultar o mostrar)."""
+        self._poner_botones()
+
     def actualizar_nombre(self):
         """Muestra el nombre de la tienda que se acaba de guardar."""
         nombre = tienda.nombre()
@@ -133,6 +149,8 @@ class VentanaPrincipal(ctk.CTk):
 
         Las pestañas protegidas piden la contraseña del dueño cada vez que se
         entra desde otra pestaña; si no se escribe bien, no se cambia."""
+        if pestanas.esta_oculta(nombre):
+            return                      # oculta en esta PC: no se puede abrir
         if nombre in PROTEGIDAS and self._desbloqueada != nombre:
             if not clave_dueno.pedir_acceso(self, nombre):
                 return
@@ -177,8 +195,8 @@ class VentanaPrincipal(ctk.CTk):
         """Al abrir el programa: avisa si hay cuotas de crédito vencidas."""
         resumen = creditos.resumen_creditos()
         cuotas, clientes = resumen["cuotas_vencidas"], resumen["clientes_vencidos"]
-        if not cuotas:
-            return
+        if not cuotas or pestanas.esta_oculta("Crédito"):
+            return        # (con Crédito oculto en esta PC, el aviso no tiene a dónde llevar)
         texto = (f"Hay {cuotas} {'cuota vencida' if cuotas == 1 else 'cuotas vencidas'}"
                  f" de {clientes} {'cliente' if clientes == 1 else 'clientes'}"
                  f" por {moneda(resumen['vencido'])}.")

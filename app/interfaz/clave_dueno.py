@@ -2,7 +2,7 @@
 
 - Ganancia: al pulsar «Mostrar» se pide la contraseña; si es correcta, la
   ganancia se ve 60 segundos en Ventas, Caja y Reportes y luego se oculta sola.
-- Pestañas protegidas (Inventario, Compras, Huella digital): se pide al entrar
+- Pestañas protegidas (Inventario, Compras, Huella digital, Clientes): se pide al entrar
   y se vuelve a pedir cada vez que se sale y se regresa (`pedir_acceso`).
 """
 import customtkinter as ctk

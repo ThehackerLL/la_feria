@@ -40,6 +40,11 @@ def leer_ajustes():
         return {}
 
 
+def guardar_ajustes(ajustes):
+    """Guarda ajustes.json (lo usan también otras partes, p. ej. las pestañas)."""
+    _guardar_ajustes(ajustes)
+
+
 def _guardar_ajustes(ajustes):
     _archivo_ajustes().parent.mkdir(parents=True, exist_ok=True)
     _archivo_ajustes().write_text(

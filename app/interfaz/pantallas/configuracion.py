@@ -7,6 +7,8 @@ También se elige la carpeta (p. ej. de Google Drive) donde se copia cada Excel
 de reportes, para verlo desde el celular.
 Datos de la tienda: el nombre que se ve en el programa y en los Excel (cambiarlo
 pide la contraseña del dueño).
+Pestañas visibles: se pueden ocultar Crédito, Proveedores, Envíos y Clientes en
+esta PC (solo visual; pide la contraseña del dueño).
 Usuarios y contraseñas: crear y quitar usuarios y cambiar contraseñas (casi todo
 pide la contraseña del dueño).
 """
@@ -18,9 +20,10 @@ import customtkinter as ctk
 
 from app import config
 from app.interfaz import estilos as e
+from app.interfaz.clave_dueno import DialogoClaveDueno
 from app.interfaz.componentes import Alerta, Tabla, aviso, boton, confirmar
 from app.interfaz.dialogo_formulario import pedir_formulario
-from app.servicios import respaldos, seguridad, tienda
+from app.servicios import pestanas, respaldos, seguridad, tienda
 
 COLUMNAS = [
     ("fecha", "Fecha y hora", 190, "w"),
@@ -54,6 +57,7 @@ class PantallaConfiguracion(ctk.CTkFrame):
         self._cuerpo = ctk.CTkScrollableFrame(self, fg_color="transparent")
         self._cuerpo.pack(fill="both", expand=True)
         self._crear_tienda()
+        self._crear_pestanas()
         self._crear_usuarios()
         self._crear_respaldos()
         self._crear_excel()
@@ -81,6 +85,59 @@ class PantallaConfiguracion(ctk.CTkFrame):
         boton(panel, "Cambiar nombre", self._cambiar_nombre_tienda,
               "secundario", ancho=160).grid(row=2, column=1, padx=(8, 16),
                                             pady=(0, 16))
+
+    # ------------------------------------------------------- pestañas visibles
+    def _crear_pestanas(self):
+        panel = ctk.CTkFrame(self._cuerpo, border_width=1,
+                             border_color=e.COLOR_BORDE)
+        panel.pack(fill="x", pady=(0, e.ESPACIO))
+        ctk.CTkLabel(panel, text="Pestañas visibles en esta PC", anchor="w",
+                     font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")
+                     ).pack(fill="x", padx=16, pady=(14, 2))
+        ctk.CTkLabel(panel, anchor="w", justify="left", wraplength=760,
+                     text_color=e.COLOR_TEXTO_SUAVE,
+                     text="Quita de la barra las pestañas que esta computadora no "
+                          "usa. Solo se ocultan: no se borra nada y el resto del "
+                          "programa sigue igual. Ventas y Configuración siempre "
+                          "se ven. Cambiar esto pide la contraseña del dueño."
+                     ).pack(fill="x", padx=16, pady=(0, 8))
+        fila = ctk.CTkFrame(panel, fg_color="transparent")
+        fila.pack(fill="x", padx=16, pady=(0, 16))
+        self._casillas = {}
+        for nombre in pestanas.OCULTABLES:
+            casilla = ctk.CTkCheckBox(
+                fila, text=nombre,
+                command=lambda n=nombre: self._cambiar_pestana(n))
+            casilla.pack(side="left", padx=(0, 24))
+            self._casillas[nombre] = casilla
+
+    def _cargar_pestanas(self):
+        for nombre, casilla in self._casillas.items():
+            if pestanas.esta_oculta(nombre):
+                casilla.deselect()
+            else:
+                casilla.select()
+
+    def _cambiar_pestana(self, nombre):
+        """Marcada = se ve. Pide la contraseña del dueño; si no se escribe bien,
+        la casilla vuelve a como estaba."""
+        casilla = self._casillas[nombre]
+        quiere_ver = bool(casilla.get())
+        dialogo = DialogoClaveDueno(
+            self, titulo=f"{'Mostrar' if quiere_ver else 'Ocultar'} {nombre}",
+            texto="Escribe la contraseña del dueño para cambiar las pestañas "
+                  "de esta PC.",
+            texto_boton="Guardar", accion=seguridad.comprobar_clave_dueno)
+        self.wait_window(dialogo)
+        if not dialogo.resultado:
+            self._cargar_pestanas()          # vuelve a como estaba
+            return
+        pestanas.poner_visible(nombre, quiere_ver)
+        ventana = self.winfo_toplevel()
+        if hasattr(ventana, "actualizar_pestanas"):
+            ventana.actualizar_pestanas()
+        self.alerta.mostrar(f"«{nombre}» ahora está {'visible' if quiere_ver else 'oculta'}.",
+                            "ok")
 
     def _cambiar_nombre_tienda(self):
         def accion(v):
@@ -329,6 +386,7 @@ class PantallaConfiguracion(ctk.CTkFrame):
     def refrescar(self):
         """Se llama al abrir la pestaña."""
         self._cargar_tienda()
+        self._cargar_pestanas()
         self._cargar_usuarios()
         self._lista = respaldos.listar()
         self._tabla.cargar([
