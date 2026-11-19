@@ -241,3 +241,9 @@ def restaurar(ruta):
     finally:
         destino.close()
         origen.close()
+    # Queda anotado fuera de la base (la base restaurada no lo sabría).
+    try:
+        from app.servicios import integridad
+        integridad.anotar_restauracion(f"({ruta.name})")
+    except Exception:
+        pass

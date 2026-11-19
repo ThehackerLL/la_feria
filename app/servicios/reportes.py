@@ -296,6 +296,79 @@ def mas_vendidos(periodo, hoy=None, limite=10, con=None):
             (desde.isoformat(), hasta.isoformat(), limite))]
 
 
+POSICIONES = 10        # cuántos van en verde (primeros) y en rojo (últimos)
+
+
+def ranking_productos(periodo, hoy=None, con=None):
+    """Todos los productos, del que más se vendió al que menos en el periodo.
+
+    Cada fila trae: posicion, id, codigo, nombre, stock, unidades, vendido (ya
+    sin el descuento), ganancia (vendido - costo de lo vendido; es dato de
+    costos), ultima_venta, dias_sin_vender, valor_parado (stock x costo; dato de
+    costos) y marca: «primeros» (los 10 primeros), «ultimos» (los 10 últimos) o
+    «». Empates: más dinero vendido primero y, si siguen empatados (p. ej. los que
+    no vendieron nada), queda más atrás el que más dinero tiene parado (stock x
+    costo).
+
+    Entran los productos que se vendieron en el periodo y los que tienen stock y
+    ya existían antes del periodo (uno nuevo todavía no tuvo tiempo de
+    venderse). Con «Hoy» solo entran los que se vendieron hoy y no hay «últimos»:
+    en un solo día casi todo está sin vender.
+    """
+    desde, hasta, _, _ = rango(periodo, hoy)
+    h = _fecha(hoy)
+    with _usar(con) as c:
+        ventas = {}
+        for f in c.execute(
+                "SELECT det.producto_id AS pid, det.cantidad AS cant, "
+                "det.precio_unitario AS precio, det.costo_unitario AS costo, "
+                "v.descuento AS descuento, (SELECT SUM(d2.cantidad * d2.precio_unitario) "
+                " FROM venta_detalle d2 WHERE d2.venta_id = v.id) AS bruto "
+                "FROM venta_detalle det JOIN ventas v ON v.id = det.venta_id "
+                "WHERE v.estado = 'activa' AND substr(v.fecha, 1, 10) BETWEEN ? AND ?",
+                (desde.isoformat(), hasta.isoformat())):
+            linea = f["cant"] * f["precio"]
+            desc = f["descuento"] * linea / f["bruto"] if f["bruto"] and f["descuento"] else 0.0
+            a = ventas.setdefault(f["pid"], {"u": 0, "vendido": 0.0, "costo": 0.0})
+            a["u"] += f["cant"]
+            a["vendido"] += linea - desc
+            a["costo"] += f["cant"] * f["costo"]
+        ultima = {f["producto_id"]: f["u"] for f in c.execute(
+            "SELECT det.producto_id, MAX(substr(v.fecha, 1, 10)) AS u "
+            "FROM venta_detalle det JOIN ventas v ON v.id = det.venta_id "
+            "WHERE v.estado = 'activa' GROUP BY det.producto_id")}
+        productos = c.execute(
+            "SELECT id, codigo, nombre, stock, costo, activo, creado "
+            "FROM productos").fetchall()
+    filas = []
+    for p in productos:
+        a = ventas.get(p["id"])
+        if a is None:
+            if (periodo == "hoy" or not p["activo"] or p["stock"] <= 0
+                    or str(p["creado"])[:10] >= desde.isoformat()):
+                continue
+            a = {"u": 0, "vendido": 0.0, "costo": 0.0}
+        ult = ultima.get(p["id"])
+        filas.append({
+            "id": p["id"], "codigo": p["codigo"], "nombre": p["nombre"],
+            "stock": p["stock"], "unidades": a["u"],
+            "vendido": round(a["vendido"], 2),
+            "ganancia": round(a["vendido"] - a["costo"], 2),
+            "ultima_venta": ult,
+            "dias_sin_vender": (h - datetime.strptime(ult, "%Y-%m-%d").date()).days if ult else None,
+            "valor_parado": round(p["stock"] * p["costo"], 2)})
+    filas.sort(key=lambda f: (-f["unidades"], -f["vendido"], f["valor_parado"],
+                              f["nombre"].lower()))
+    n = len(filas)
+    verdes = min(POSICIONES, n)
+    rojos = 0 if periodo == "hoy" else min(POSICIONES, n - verdes)
+    for i, f in enumerate(filas):
+        f["posicion"] = i + 1
+        f["marca"] = ("primeros" if i < verdes
+                      else "ultimos" if i >= n - rojos else "")
+    return filas
+
+
 def productos_parados(periodo, hoy=None, limite=7, con=None):
     """Productos con stock que casi no se venden en el periodo.
 

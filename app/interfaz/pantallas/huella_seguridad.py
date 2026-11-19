@@ -1,0 +1,142 @@
+"""Huella digital → Seguridad: quién intentó entrar con contraseña y qué llama la atención.
+
+Muestra cada intento (bien o mal) de ingresar al programa, de escribir la
+clave del programa (con la ventana donde lo hizo) y de usar la clave de
+recuperación. Arriba, cuatro tarjetas del periodo elegido y, debajo, las
+«señales»: frases claras cuando algo parece un intento de averiguar una clave
+(muchos fallos, acertar tras fallar, probar varios lugares o usuarios, un
+usuario que no existe, intentos de madrugada).
+Lo anotado no se puede borrar ni cambiar; si alguien lo edita por fuera, sale
+un aviso rojo.
+"""
+import customtkinter as ctk
+
+from app.interfaz import estilos as e
+from app.interfaz.componentes import Tabla, TarjetaResumen
+from app.servicios import accesos
+from app.utilidades.formato import entero
+
+_COLUMNAS = [
+    ("fecha", "Fecha y hora", 135, "w"),
+    ("usuario", "Quién", 190, "w"),
+    ("lugar", "Dónde", 260, "w", True),
+    ("paso", "Qué pasó", 110, "w"),
+    ("nota", "Detalle", 230, "w"),
+]
+_PASO = {"acierto": "Entró", "fallo": "Falló", "bloqueado": "Bloqueado",
+         "alerta": "ALERTA"}
+_MAX_SENALES = 3
+
+
+def _fecha_hora(texto):
+    """'2026-11-02 14:40:05' -> '02/11/2026 14:40'."""
+    dia, _, hora = str(texto).partition(" ")
+    a, m, d = (dia.split("-") + ["", "", ""])[:3]
+    return f"{d}/{m}/{a} {hora[:5]}".strip()
+
+
+class PantallaSeguridad(ctk.CTkFrame):
+    def __init__(self, padre):
+        super().__init__(padre, fg_color="transparent")
+        self._periodo = "7 días"
+        fila = ctk.CTkFrame(self, fg_color="transparent")
+        fila.pack(fill="x", pady=(0, e.ESPACIO))
+        self._b_periodo = {}
+        for p in accesos.PERIODOS:
+            b = ctk.CTkButton(fila, text=p.capitalize(), width=100,
+                              height=e.ALTO_CONTROL, font=ctk.CTkFont(weight="bold"),
+                              command=lambda x=p: self._elegir(x))
+            b.pack(side="left", padx=(0, 8))
+            self._b_periodo[p] = b
+        self._cuenta = ctk.CTkLabel(fila, text="", text_color=e.COLOR_TEXTO_SUAVE)
+        self._cuenta.pack(side="left", padx=(8, 0))
+        self._solo_fallos = ctk.CTkCheckBox(fila, text="Solo fallos",
+                                            command=self.refrescar)
+        self._solo_fallos.pack(side="right")
+        tarjetas = ctk.CTkFrame(self, fg_color="transparent")
+        tarjetas.pack(fill="x", pady=(0, e.ESPACIO))
+        self._t = {}
+        for i, (clave, titulo) in enumerate([
+                ("fallos", "Intentos fallidos"), ("bloqueos", "Con el programa bloqueado"),
+                ("aciertos", "Entradas correctas"), ("senales", "Señales")]):
+            tarjetas.grid_columnconfigure(i, weight=1, uniform="tarjeta")
+            t = TarjetaResumen(tarjetas, titulo)
+            t.grid(row=0, column=i, sticky="ew",
+                   padx=(0 if i == 0 else e.ESPACIO // 2,
+                         0 if i == 3 else e.ESPACIO // 2))
+            self._t[clave] = t
+        self._caja = ctk.CTkFrame(self, fg_color="transparent")
+        self._caja.pack(fill="x", pady=(0, e.ESPACIO))
+        self._alerta = ctk.CTkLabel(
+            self, text="", anchor="w", justify="left", wraplength=900,
+            fg_color=e.COLOR_PELIGRO_FONDO, text_color=e.COLOR_PELIGRO,
+            corner_radius=e.RADIO, font=ctk.CTkFont(weight="bold"))
+        self.tabla = Tabla(self, _COLUMNAS, alto=12, scroll_x=True)
+        self.tabla.pack(fill="both", expand=True)
+
+    def _elegir(self, periodo):
+        self._periodo = periodo
+        self.refrescar()
+
+    def _dibujar_senales(self, senales):
+        for hijo in self._caja.winfo_children():
+            hijo.destroy()
+        if not senales:
+            self._etiqueta("Sin señales raras en este periodo.",
+                           e.COLOR_OK, e.COLOR_OK_FONDO)
+            return
+        for s in senales[:_MAX_SENALES]:
+            grave = s["nivel"] == "peligro"
+            self._etiqueta(s["texto"],
+                           e.COLOR_PELIGRO if grave else e.COLOR_AVISO,
+                           e.COLOR_PELIGRO_FONDO if grave else e.COLOR_AVISO_FONDO)
+        resto = len(senales) - _MAX_SENALES
+        if resto > 0:
+            self._etiqueta(f"Y {resto} señal{'es' if resto > 1 else ''} más "
+                           "(mira las filas marcadas de la tabla).",
+                           e.COLOR_TEXTO_SUAVE, "transparent")
+
+    def _etiqueta(self, texto, color, fondo):
+        ctk.CTkLabel(self._caja, text=f"  {texto}  ", anchor="w", justify="left",
+                     wraplength=1000, fg_color=fondo, text_color=color,
+                     corner_radius=e.RADIO, font=ctk.CTkFont(weight="bold")
+                     ).pack(fill="x", pady=(0, 4))
+
+    def refrescar(self):
+        for clave, b in self._b_periodo.items():
+            activo = clave == self._periodo
+            b.configure(fg_color=e.COLOR_PRIMARIO if activo else e.COLOR_NEUTRO,
+                        hover_color=e.COLOR_PRIMARIO_HOVER if activo else e.COLOR_NEUTRO_HOVER,
+                        text_color="#FFFFFF" if activo else e.COLOR_TEXTO)
+        filas, senales = accesos.analizar(accesos.listar(self._periodo))
+        r = accesos.totales(filas)
+        self._t["fallos"].actualizar(entero(r["fallos"]),
+                                     e.COLOR_AVISO if r["fallos"] else None)
+        self._t["bloqueos"].actualizar(entero(r["bloqueados"]),
+                                       e.COLOR_PELIGRO if r["bloqueados"] else None)
+        self._t["aciertos"].actualizar(entero(r["aciertos"]))
+        graves = any(s["nivel"] == "peligro" for s in senales)
+        self._t["senales"].actualizar(
+            entero(len(senales)),
+            (e.COLOR_PELIGRO if graves else e.COLOR_AVISO) if senales else None)
+        self._dibujar_senales(senales)
+        mostrar = [f for f in filas if f["resultado"] != "acierto"] \
+            if self._solo_fallos.get() else filas
+        self.tabla.cargar([
+            (f["id"], (_fecha_hora(f["fecha"]), f["usuario"], f["lugar"],
+                       _PASO[f["resultado"]], f["nota"] or f["detalle"] or "-"),
+             f["color"])
+            for f in mostrar])
+        n = len(mostrar)
+        texto = f"{n} {'intento' if n == 1 else 'intentos'}"
+        if len(filas) >= accesos.LIMITE:
+            texto += f" (se muestran los últimos {accesos.LIMITE})"
+        self._cuenta.configure(text=texto)
+        malo = accesos.verificar()
+        if malo is None:
+            self._alerta.pack_forget()
+        else:
+            self._alerta.configure(
+                text=f"  ATENCIÓN: este registro fue modificado fuera del programa "
+                     f"(línea {malo}). Los datos pueden no ser confiables.  ")
+            self._alerta.pack(fill="x", pady=(0, e.ESPACIO), before=self.tabla)

@@ -6,6 +6,8 @@ este archivo y cambia en toda la aplicación.
 import customtkinter as ctk
 from tkinter import ttk
 
+from app.servicios import escala
+
 # ------------------------------------------------------------------ fuentes
 FUENTE = "Segoe UI"
 TAM_TEXTO = 13
@@ -68,6 +70,9 @@ def _fijar(seccion, **valores):
 def aplicar_tema():
     """Se llama UNA vez, antes de crear la ventana principal."""
     ctk.set_appearance_mode("light")
+    # Tamaño del programa elegido en esta PC (100 %, 115 % o 130 %).
+    ctk.set_widget_scaling(escala.factor())
+    ctk.set_window_scaling(escala.factor())
     ctk.set_default_color_theme("blue")
     t = ctk.ThemeManager.theme
 
@@ -107,12 +112,14 @@ def configurar_tabla():
     """Estilo de las tablas. Se llama después de crear la ventana."""
     estilo = ttk.Style()
     estilo.theme_use("clam")
-    estilo.configure("Feria.Treeview", rowheight=ALTO_FILA,
-                     font=(FUENTE, 11), background=COLOR_TARJETA,
+    f = escala.factor()
+    letra = round(11 * f)
+    estilo.configure("Feria.Treeview", rowheight=round(ALTO_FILA * f),
+                     font=(FUENTE, letra), background=COLOR_TARJETA,
                      fieldbackground=COLOR_TARJETA, foreground=COLOR_TEXTO,
                      borderwidth=0, relief="flat")
     # Encabezados planos y en negrita (como siempre); solo cambia el color.
-    estilo.configure("Feria.Treeview.Heading", font=(FUENTE, 11, "bold"),
+    estilo.configure("Feria.Treeview.Heading", font=(FUENTE, letra, "bold"),
                      background=COLOR_ENCABEZADO,
                      foreground=COLOR_ENCABEZADO_TEXTO,
                      relief="flat", padding=(4, 2))

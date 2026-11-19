@@ -8,6 +8,7 @@ from tkinter import ttk
 import customtkinter as ctk
 
 from app.interfaz import estilos as e
+from app.servicios import escala as tamano
 
 # ------------------------------------------------------------------ botones
 _TIPOS_BOTON = {
@@ -131,7 +132,7 @@ class Tabla(ctk.CTkFrame):
         self.arbol = ttk.Treeview(self, style="Feria.Treeview", columns=ids,
                                   show="headings", height=alto,
                                   selectmode="browse")
-        escala = self.winfo_fpixels("1i") / 96     # 1.0 = 100 %, 1.25 = 125 %
+        escala = self.winfo_fpixels("1i") / 96 * tamano.factor()   # 1.0 = 100 %, 1.25 = 125 %
         for id_, titulo, ancho, alineacion, *extra in columnas:
             px = int(ancho * escala)
             self.arbol.heading(id_, text=titulo,
@@ -155,6 +156,8 @@ class Tabla(ctk.CTkFrame):
                                  foreground=e.COLOR_AVISO)
         self.arbol.tag_configure("peligro", background=e.COLOR_PELIGRO_FONDO,
                                  foreground=e.COLOR_PELIGRO)
+        self.arbol.tag_configure("bueno", background=e.COLOR_OK_FONDO,
+                                 foreground=e.COLOR_OK)
 
     def _mover_x(self, inicio, fin):
         """Muestra la barra horizontal solo cuando hay columnas fuera de vista."""

@@ -104,11 +104,9 @@ class PantallaReportes(ctk.CTkFrame):
 
     def _exportar(self):
         """Guarda el periodo elegido en un Excel (en la carpeta de Drive elegida
-        en Configuración, o en «reportes»). Pide la contraseña del dueño: la hoja
-        «Ventas» lleva la ganancia de cada producto. Las demás hojas llevan costos
+        en Configuración, o en «reportes»). Esta pestaña ya pide la clave de
+        administración al entrar. Las demás hojas llevan costos
         y ganancia solo si la ganancia está visible en pantalla."""
-        if not clave_dueno.pedir_para_exportar(self):
-            return
         try:
             ruta = excel.exportar_reporte(self._periodo,
                                           con_costos=self._ver_ganancia)

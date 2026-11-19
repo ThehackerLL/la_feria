@@ -113,7 +113,7 @@ class VistaCajaDia(ctk.CTkFrame):
                          padx=(0 if i == 0 else e.ESPACIO // 2,
                                0 if i == 3 else e.ESPACIO // 2))
             self._tarjetas[clave] = tarjeta
-        # la ganancia se oculta con un botón pequeño (pide la contraseña del dueño)
+        # la ganancia se oculta con un botón pequeño (pide la clave de administración)
         self._b_ojo = ctk.CTkButton(
             self._tarjetas["ganancia"], text="Mostrar", width=64, height=24,
             fg_color=e.COLOR_NEUTRO, hover_color=e.COLOR_NEUTRO_HOVER,

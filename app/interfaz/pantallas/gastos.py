@@ -10,9 +10,9 @@ bolsas, transporte…).
   uno que ya existe, pregunta cuál es el bueno. Cerrar la pregunta (X o Esc)
   CANCELA: no se anota nada y el formulario queda como estaba.
 - El botón «Nombres» (lo puede abrir cualquier usuario) agrega, quita y une nombres.
-- Sin contraseña solo se ven los gastos de hoy. El historial (7 días, este mes,
-  todas) y sus totales piden la contraseña del dueño; al salir de la pestaña se
-  vuelve a bloquear.
+- Sin clave solo se ven los gastos de hoy. El historial (7 días, este mes,
+  todas) y sus totales piden la clave de administración; al salir de la pestaña
+  se vuelve a bloquear.
 - Un gasto no se borra: cualquier usuario lo anula (con motivo, queda su nombre)
   y queda en rojo.
 """
@@ -192,14 +192,15 @@ class PantallaGastos(ctk.CTkFrame):
         self.refrescar()
 
     def _elegir(self, periodo):
-        """Hoy lo ve cualquiera; el historial pide la contraseña del dueño."""
+        """Hoy lo ve cualquiera; el historial pide la clave de administración."""
         if periodo != "hoy" and not self._historial:
             dialogo = DialogoClaveDueno(
                 self, titulo="Ver el historial de gastos",
-                texto="Escribe la contraseña del dueño. Al salir de esta "
+                texto="Escribe la clave de administración. Al salir de esta "
                       "pestaña se vuelve a bloquear.",
                 texto_boton="Ver historial",
-                accion=seguridad.comprobar_clave_dueno)
+                accion=seguridad.comprobar_clave_dueno,
+                encabezado="Clave de administración", etiqueta="Clave")
             self.wait_window(dialogo)
             if not dialogo.resultado:
                 return

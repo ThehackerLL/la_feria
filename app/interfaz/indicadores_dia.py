@@ -3,7 +3,7 @@ Venta del día, Ganancia del día, Efectivo y Digital.
 
 Los números salen de servicios/caja.py, los mismos de «Caja del día», así que
 coinciden en todas las pantallas. Si la caja de hoy no se abrió, la tarjeta de
-Efectivo ofrece «Abrir caja». La ganancia sale oculta; «Mostrar» pide la contraseña del dueño (60 s).
+Efectivo ofrece «Abrir caja». La ganancia sale oculta; «Mostrar» pide la clave de administración (60 s).
 """
 import customtkinter as ctk
 

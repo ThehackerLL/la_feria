@@ -7,7 +7,8 @@ import customtkinter as ctk
 from app import config
 from app.interfaz import clave_dueno, estilos as e
 from app.interfaz.componentes import _Dialogo, aviso, confirmar
-from app.servicios import creditos, pestanas, respaldos, seguridad, tienda
+from app.servicios import (creditos, escala, integridad, pestanas, respaldos, seguridad,
+                           tienda)
 from app.utilidades.formato import moneda
 from app.interfaz.icono import poner_icono
 
@@ -26,9 +27,8 @@ PESTANAS = [
     ("Caja y reportes", "caja", "PantallaCaja", "Etapa 4"),
     ("Configuración", "configuracion", "PantallaConfiguracion", "Etapa 6"),
 ]
-# Piden la contraseña del dueño al entrar; al salir se vuelven a bloquear.
-# (Clientes: ningún analista debe ver los datos de los clientes.)
-PROTEGIDAS = ("Inventario", "Compras", "Huella digital", "Clientes")
+# Qué pestañas piden clave y cuál: ver pestanas.ROLES (se puede quitar o poner
+# desde Configuración). Ventas no pide otra: ya entró con su usuario.
 PESTANA_INICIAL = "Ventas"       # la pestaña que se ve al abrir el programa
 
 _MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
@@ -68,8 +68,13 @@ class VentanaPrincipal(ctk.CTk):
         e.configurar_tabla()
         self.title(f"{tienda.nombre()} - Sistema POS")
         poner_icono(self)
-        self.geometry("1280x760")
-        self.minsize(1280, 680)
+        # Tamaño que cabe en la pantalla (con el tamaño del programa elegido).
+        f = self.factor_aplicado = escala.factor()
+        ancho = min(1280, int(self.winfo_screenwidth() / f))
+        alto = min(760, int((self.winfo_screenheight()
+                             - escala.MARGEN_VERTICAL) / f))
+        self.geometry(f"{ancho}x{alto}")
+        self.minsize(min(1280, ancho), min(680, alto))
 
         self._botones = {}
         self._barra = None
@@ -84,6 +89,7 @@ class VentanaPrincipal(ctk.CTk):
                         pady=(e.ESPACIO, e.MARGEN))
         self.mostrar(PESTANA_INICIAL)
         self.protocol("WM_DELETE_WINDOW", self._cerrar)
+        self.after(100, self._revisar_integridad)
         self.after(200, self._respaldo_al_abrir)
         self.after(400, self._avisar_vencidas)   # cuando la ventana ya se vio
 
@@ -147,14 +153,15 @@ class VentanaPrincipal(ctk.CTk):
     def mostrar(self, nombre):
         """Muestra la pantalla de la pestaña elegida (se crea la 1.ª vez).
 
-        Las pestañas protegidas piden la contraseña del dueño cada vez que se
+        Las pestañas protegidas piden su clave cada vez que se
         entra desde otra pestaña; si no se escribe bien, no se cambia."""
         if pestanas.esta_oculta(nombre):
             return                      # oculta en esta PC: no se puede abrir
-        if nombre in PROTEGIDAS and self._desbloqueada != nombre:
-            if not clave_dueno.pedir_acceso(self, nombre):
+        rol = pestanas.rol_de(nombre)
+        if rol and self._desbloqueada != nombre:
+            if not clave_dueno.pedir_acceso(self, nombre, rol):
                 return
-        self._desbloqueada = nombre if nombre in PROTEGIDAS else None
+        self._desbloqueada = nombre if rol else None
         if nombre not in self._pantallas:
             self._pantallas[nombre] = self._crear_pantalla(nombre)
         if self._activa is not None:
@@ -181,6 +188,24 @@ class VentanaPrincipal(ctk.CTk):
         raise KeyError(nombre)
 
     # ---------------------------------------------------------------- respaldo
+    def _revisar_integridad(self):
+        """Mira si la base de datos fue devuelta a una versión anterior (queda en
+        Huella digital → Seguridad) y deja la marca al día. En silencio."""
+        try:
+            integridad.ocultar_carpeta_de_datos()
+            integridad.revisar()
+        except Exception:
+            pass
+        self._guardar_marca()
+
+    def _guardar_marca(self):
+        """Cada 5 minutos deja al día la marca de la base de datos."""
+        try:
+            integridad.guardar_ahora()
+        except Exception:
+            pass
+        self.after(300000, self._guardar_marca)
+
     def _respaldo_al_abrir(self):
         """Si pasó más de un día sin respaldo (p. ej. la PC se apagó sin cerrar
         el programa), lo hace ahora. Solo avisa si falla."""
@@ -222,6 +247,10 @@ class VentanaPrincipal(ctk.CTk):
                     peligro=True):
                 return
         self._respaldar_al_cerrar()
+        try:
+            integridad.guardar_ahora()
+        except Exception:
+            pass
         self.cerro_sesion = cerrar_sesion
         self.destroy()
 

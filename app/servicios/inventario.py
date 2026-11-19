@@ -220,6 +220,36 @@ def actualizar_producto(producto_id, nombre, categoria, costo, precio_unidad,
         return _obtener(c, producto_id)
 
 
+def productos_de_categoria(categoria, con=None):
+    """Cuántos productos (en el inventario) tiene esa categoría."""
+    with _usar(con) as c:
+        fila = c.execute("SELECT COUNT(*) AS n FROM productos WHERE activo = 1 "
+                         "AND categoria = ?", (categoria,)).fetchone()
+    return fila["n"]
+
+
+def quitar_categoria(categoria, nueva):
+    """Quita una categoría: sus productos pasan a `nueva`. Los códigos no
+    cambian. Devuelve cuántos productos se movieron."""
+    categoria = " ".join(str(categoria).split())
+    nueva = " ".join(str(nueva).split())
+    if not categoria:
+        raise ValueError("Elige la categoría que quieres quitar.")
+    if not nueva:
+        raise ValueError("Escribe la categoría a la que pasarán los productos.")
+    with _usar(None) as c:
+        existe = c.execute("SELECT categoria FROM productos WHERE activo = 1 "
+                           "AND categoria = ? LIMIT 1", (categoria,)).fetchone()
+        if not existe:
+            raise ValueError("Esa categoría no tiene productos: ya no aparece.")
+        if normalizar(nueva) == normalizar(categoria):
+            raise ValueError("Elige una categoría distinta a la que quitas.")
+        destino = _categoria_canonica(c, nueva)
+        cursor = c.execute("UPDATE productos SET categoria = ? "
+                           "WHERE categoria = ?", (destino, categoria))
+        return cursor.rowcount
+
+
 def desactivar_producto(producto_id):
     """'Quita' un producto sin perder su historial (queda oculto)."""
     with _usar(None) as c:

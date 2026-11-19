@@ -6,12 +6,16 @@ Arriba hay cinco tarjetas (productos vendidos, total vendido, ganancia, anulados
 y cambios) del periodo elegido; lo anulado no cuenta en los totales. «Solo
 anulados» y «Solo cambios» filtran la tabla (juntos muestran ambos).
 Si alguien edita la base de datos por fuera, aparece un aviso rojo.
+
+Arriba hay dos vistas: «Ventas» (lo de arriba) y «Seguridad» (los intentos de
+entrar con contraseña y las señales de sospecha; ver huella_seguridad.py).
 """
 import customtkinter as ctk
 
 from app.interfaz import estilos as e
 from app.interfaz.componentes import Tabla, TarjetaResumen
-from app.servicios import huella
+from app.interfaz.pantallas.huella_seguridad import PantallaSeguridad
+from app.servicios import accesos, huella
 from app.utilidades.formato import entero, moneda
 
 _COLUMNAS = [
@@ -44,7 +48,20 @@ class PantallaHuella(ctk.CTkFrame):
     def __init__(self, padre):
         super().__init__(padre, fg_color="transparent")
         self._periodo = "hoy"
-        fila = ctk.CTkFrame(self, fg_color="transparent")
+        self._vista = "Ventas"
+        selector = ctk.CTkFrame(self, fg_color="transparent")
+        selector.pack(fill="x", pady=(0, e.ESPACIO))
+        self._b_vista = {}
+        for nombre in ("Ventas", "Seguridad"):
+            b = ctk.CTkButton(selector, text=nombre, width=130,
+                              height=e.ALTO_CONTROL, font=ctk.CTkFont(weight="bold"),
+                              command=lambda x=nombre: self._elegir_vista(x))
+            b.pack(side="left", padx=(0, 8))
+            self._b_vista[nombre] = b
+        self._ventas = ctk.CTkFrame(self, fg_color="transparent")
+        self._ventas.pack(fill="both", expand=True)
+        self._seguridad = PantallaSeguridad(self)
+        fila = ctk.CTkFrame(self._ventas, fg_color="transparent")
         fila.pack(fill="x", pady=(0, e.ESPACIO))
         self._b_periodo = {}
         for p in huella.PERIODOS:
@@ -61,7 +78,7 @@ class PantallaHuella(ctk.CTkFrame):
         self._solo_anulados = ctk.CTkCheckBox(fila, text="Solo anulados",
                                               command=self.refrescar)
         self._solo_anulados.pack(side="right", padx=(0, e.MARGEN))
-        tarjetas = ctk.CTkFrame(self, fg_color="transparent")
+        tarjetas = ctk.CTkFrame(self._ventas, fg_color="transparent")
         tarjetas.pack(fill="x", pady=(0, e.ESPACIO))
         self._t = {}
         for i, (clave, titulo) in enumerate([
@@ -75,17 +92,51 @@ class PantallaHuella(ctk.CTkFrame):
                          0 if i == 4 else e.ESPACIO // 2))
             self._t[clave] = t
         self._alerta = ctk.CTkLabel(
-            self, text="", anchor="w", justify="left", wraplength=900,
+            self._ventas, text="", anchor="w", justify="left", wraplength=900,
             fg_color=e.COLOR_PELIGRO_FONDO, text_color=e.COLOR_PELIGRO,
             corner_radius=e.RADIO, font=ctk.CTkFont(weight="bold"))
-        self.tabla = Tabla(self, _COLUMNAS, alto=18, scroll_x=True)
+        self.tabla = Tabla(self._ventas, _COLUMNAS, alto=18, scroll_x=True)
         self.tabla.pack(fill="both", expand=True)
 
     def _elegir(self, periodo):
         self._periodo = periodo
         self.refrescar()
 
+    def _elegir_vista(self, vista):
+        self._vista = vista
+        self.refrescar()
+
+    def _marcar_vistas(self):
+        """Pinta el botón activo y avisa en «Seguridad» si hay señales (7 días)."""
+        try:
+            _, senales = accesos.analizar(accesos.listar("7 días"))
+        except Exception:
+            senales = []
+        graves = any(s["nivel"] == "peligro" for s in senales)
+        for nombre, b in self._b_vista.items():
+            activo = nombre == self._vista
+            texto = nombre
+            if nombre == "Seguridad" and senales:
+                texto = f"Seguridad ({len(senales)})"
+            if activo:
+                fondo, hover, letra = e.COLOR_PRIMARIO, e.COLOR_PRIMARIO_HOVER, "#FFFFFF"
+            elif nombre == "Seguridad" and senales:
+                fondo = e.COLOR_PELIGRO if graves else e.COLOR_AVISO
+                hover, letra = fondo, "#FFFFFF"
+            else:
+                fondo, hover, letra = e.COLOR_NEUTRO, e.COLOR_NEUTRO_HOVER, e.COLOR_TEXTO
+            b.configure(text=texto, fg_color=fondo, hover_color=hover,
+                        text_color=letra)
+
     def refrescar(self):
+        self._marcar_vistas()
+        if self._vista == "Seguridad":
+            self._ventas.pack_forget()
+            self._seguridad.pack(fill="both", expand=True)
+            self._seguridad.refrescar()
+            return
+        self._seguridad.pack_forget()
+        self._ventas.pack(fill="both", expand=True)
         for clave, b in self._b_periodo.items():
             activo = clave == self._periodo
             b.configure(fg_color=e.COLOR_PRIMARIO if activo else e.COLOR_NEUTRO,

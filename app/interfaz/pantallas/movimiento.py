@@ -1,10 +1,10 @@
 """Sección Productos (dentro de Caja y reportes): qué se vende y qué no.
 
-Se elige el periodo (Hoy, Semana, Mes o Año). A la izquierda, los 10 productos
-más vendidos. A la derecha, los productos parados: los que tienen stock y casi
-no se venden (rojo = no vendió nada, amarillo = vendió muy poco). El dinero
-parado en ellos (stock x costo) es dato de costos: sale oculto hasta pulsar
-«Mostrar costos».
+Una sola tabla con TODOS los productos, del que más se vendió al que menos en el
+periodo (Hoy, Semana, Mes o Año). Los 10 primeros salen en verde y los 10
+últimos en rojo. «Los primeros» y «Los últimos» muestran solo esos 10 (juntos,
+los 20). La ganancia y el dinero parado (stock x costo) son datos de costos:
+salen ocultos hasta pulsar «Mostrar costos».
 """
 from datetime import date
 
@@ -16,19 +16,17 @@ from app.servicios import reportes
 from app.utilidades.formato import entero, moneda
 
 OCULTO = "••••"
-COLUMNAS_MAS_VENDIDOS = [
+COLUMNAS = [
+    ("pos", "N.º", 50, "e"),
     ("nombre", "Producto", 150, "w", True),
-    ("unidades", "Unidades", 85, "e"),
-    ("vendido", "Vendido", 100, "e"),
-    ("stock", "Stock", 70, "e"),
+    ("stock", "Stock", 75, "e"),
+    ("unidades", "Unidades", 90, "e"),
+    ("vendido", "Vendido", 110, "e"),
+    ("ganancia", "Ganancia", 110, "e"),
+    ("ultima", "Última venta", 130, "w"),
+    ("valor", "Dinero parado", 125, "e"),
 ]
-COLUMNAS_PARADOS = [
-    ("nombre", "Producto", 140, "w", True),
-    ("stock", "Stock", 65, "e"),
-    ("vendio", "Vendió", 75, "e"),
-    ("ultima", "Última venta", 115, "w"),
-    ("valor", "Dinero parado", 115, "e"),
-]
+_COLOR = {"primeros": "bueno", "ultimos": "peligro", "": ""}
 
 
 def _hace(dias):
@@ -45,13 +43,11 @@ class PantallaMovimiento(ctk.CTkFrame):
         self._periodo = "mes"
         self._ver_costos = False
         self._crear_barra()
-        self._cuerpo = ctk.CTkFrame(self, fg_color="transparent")
-        self._cuerpo.pack(fill="both", expand=True)
-        for col in (0, 1):
-            self._cuerpo.grid_columnconfigure(col, weight=1, uniform="col")
-        self._cuerpo.grid_rowconfigure(0, weight=1)
-        self._crear_mas_vendidos()
-        self._crear_parados()
+        self.tabla = Tabla(self, COLUMNAS, alto=16, scroll_x=True)
+        self.tabla.pack(fill="both", expand=True)
+        self._nota = ctk.CTkLabel(self, text="", anchor="w", justify="left",
+                                  wraplength=1100, text_color=e.COLOR_TEXTO_SUAVE)
+        self._nota.pack(fill="x", pady=(6, 0))
         self.refrescar()
 
     def _crear_barra(self):
@@ -70,6 +66,12 @@ class PantallaMovimiento(ctk.CTkFrame):
             text_color=e.COLOR_TEXTO, font=ctk.CTkFont(weight="bold"),
             command=self._alternar_costos)
         self._b_ojo.pack(side="right")
+        self._solo_ultimos = ctk.CTkCheckBox(fila, text="Los últimos",
+                                             command=self.refrescar)
+        self._solo_ultimos.pack(side="right", padx=(0, e.MARGEN))
+        self._solo_primeros = ctk.CTkCheckBox(fila, text="Los primeros",
+                                              command=self.refrescar)
+        self._solo_primeros.pack(side="right", padx=(0, e.MARGEN))
 
     def _elegir(self, periodo):
         self._periodo = periodo
@@ -78,33 +80,6 @@ class PantallaMovimiento(ctk.CTkFrame):
     def _alternar_costos(self):
         self._ver_costos = not self._ver_costos
         self.refrescar()
-
-    def _crear_mas_vendidos(self):
-        izq = ctk.CTkFrame(self._cuerpo, fg_color="transparent")
-        izq.grid(row=0, column=0, sticky="nsew")
-        ctk.CTkLabel(izq, text="Los 10 más vendidos", anchor="w",
-                     font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")
-                     ).pack(fill="x", pady=(0, 6))
-        self.t_mas = Tabla(izq, COLUMNAS_MAS_VENDIDOS, alto=10)
-        self.t_mas.pack(fill="both", expand=True)
-        self._vacio_mas = ctk.CTkLabel(izq, text="", anchor="w",
-                                       text_color=e.COLOR_TEXTO_SUAVE)
-        self._vacio_mas.pack(fill="x", pady=(6, 0))
-
-    def _crear_parados(self):
-        der = ctk.CTkFrame(self._cuerpo, fg_color="transparent")
-        der.grid(row=0, column=1, sticky="nsew", padx=(e.MARGEN, 0))
-        ctk.CTkLabel(der, text="Productos parados", anchor="w",
-                     font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")
-                     ).pack(fill="x")
-        self._nota = ctk.CTkLabel(der, text="", anchor="w", justify="left",
-                                  wraplength=520, text_color=e.COLOR_TEXTO_SUAVE)
-        self._nota.pack(fill="x", pady=(0, 6))
-        self.t_parados = Tabla(der, COLUMNAS_PARADOS, alto=7)
-        self.t_parados.pack(fill="both", expand=True)
-        self._total = ctk.CTkLabel(der, text="", anchor="w",
-                                   font=ctk.CTkFont(weight="bold"))
-        self._total.pack(fill="x", pady=(6, 0))
 
     def refrescar(self):
         hoy = date.today()
@@ -116,35 +91,37 @@ class PantallaMovimiento(ctk.CTkFrame):
                         text_color="#FFFFFF" if activo else e.COLOR_TEXTO)
         self._b_ojo.configure(text="Ocultar costos" if self._ver_costos
                               else "Mostrar costos")
+        # En un solo día no se puede saber qué está parado: no hay «últimos».
+        if p == "hoy":
+            self._solo_ultimos.deselect()
+            self._solo_ultimos.configure(state="disabled")
+        else:
+            self._solo_ultimos.configure(state="normal")
 
-        # más vendidos
-        mas = reportes.mas_vendidos(p, hoy)
-        self.t_mas.cargar([(f["id"], (f["nombre"], entero(f["unidades"]),
-                                      moneda(f["vendido"]), entero(f["stock"])), "")
-                           for f in mas])
-        self._vacio_mas.configure(
-            text="" if mas else "No hubo ventas en este periodo.")
-
-        # parados
-        parados = reportes.productos_parados(p, hoy)
-        self._nota.configure(
-            text=("Con «Hoy» no se puede saber qué está parado: se usa la semana. "
-                  if p == "hoy" else "") +
-                 "Rojo: no vendió nada. Amarillo: vendió menos del 10 % de su stock.")
-        self.t_parados.cargar([
-            (f["id"], (f["nombre"], entero(f["stock"]), entero(f["vendido"]),
+        todos = reportes.ranking_productos(p, hoy)
+        quiere = set()
+        if self._solo_primeros.get():
+            quiere.add("primeros")
+        if self._solo_ultimos.get():
+            quiere.add("ultimos")
+        filas = [f for f in todos if f["marca"] in quiere] if quiere else todos
+        self.tabla.cargar([
+            (f["id"], (entero(f["posicion"]), f["nombre"], entero(f["stock"]),
+                       entero(f["unidades"]), moneda(f["vendido"]),
+                       moneda(f["ganancia"]) if self._ver_costos else OCULTO,
                        _hace(f["dias_sin_vender"]),
                        moneda(f["valor_parado"]) if self._ver_costos else OCULTO),
-             "peligro" if f["estado"] == "sin_ventas" else "aviso")
-            for f in parados])
-        if not parados:
-            self._total.configure(text="Ningún producto parado en este periodo.",
-                                  text_color=e.COLOR_OK)
-        elif self._ver_costos:
-            self._total.configure(
-                text="Dinero parado en estos productos: "
-                     + moneda(sum(f["valor_parado"] for f in parados)),
-                text_color=e.COLOR_TEXTO)
+             _COLOR[f["marca"]])
+            for f in filas])
+
+        if not todos:
+            self._nota.configure(text="No hubo ventas en este periodo."
+                                 if p == "hoy" else "No hay productos para mostrar.")
         else:
-            self._total.configure(text="Dinero parado en estos productos: S/ " + OCULTO,
-                                  text_color=e.COLOR_TEXTO)
+            nota = ("Verde: los 10 más vendidos. Rojo: los 10 menos vendidos. "
+                    "Un producto de los últimos con mucho stock es el que más "
+                    "dinero tiene parado.")
+            if p == "hoy":
+                nota = ("Hoy: solo se ven los productos vendidos hoy (no hay "
+                        "«últimos»). Verde: los 10 más vendidos.")
+            self._nota.configure(text=nota)

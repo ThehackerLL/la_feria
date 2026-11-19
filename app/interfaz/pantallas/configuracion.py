@@ -6,11 +6,13 @@ elegir una carpeta para una copia extra (Google Drive, USB) y restaurar.
 También se elige la carpeta (p. ej. de Google Drive) donde se copia cada Excel
 de reportes, para verlo desde el celular.
 Datos de la tienda: el nombre que se ve en el programa y en los Excel (cambiarlo
-pide la contraseña del dueño).
+pide la clave de administración).
 Pestañas visibles: se pueden ocultar Crédito, Proveedores, Envíos y Clientes en
-esta PC (solo visual; pide la contraseña del dueño).
+esta PC (solo visual; pide la clave de administración).
 Usuarios y contraseñas: crear y quitar usuarios y cambiar contraseñas (casi todo
-pide la contraseña del dueño).
+pide la clave de administración).
+Zona oculta (Ctrl+Mayús+S y la clave de recuperación): claves de las pestañas,
+pestañas visibles, respaldos y la carpeta de los Excel.
 """
 import os
 from datetime import date, datetime
@@ -23,7 +25,15 @@ from app.interfaz import estilos as e
 from app.interfaz.clave_dueno import DialogoClaveDueno
 from app.interfaz.componentes import Alerta, Tabla, aviso, boton, confirmar
 from app.interfaz.dialogo_formulario import pedir_formulario
-from app.servicios import pestanas, respaldos, seguridad, tienda
+from app.servicios import escala, pestanas, respaldos, seguridad, tienda
+
+_NINGUNA = "Sin clave (entra cualquiera)"
+_ADMIN = "Clave de administración"
+_STOCK = "Clave de stock"
+_PROPIA = "Clave propia de la pestaña"
+_OPCIONES = (_NINGUNA, _ADMIN, _STOCK, _PROPIA)
+_ROL_TEXTO = {_NINGUNA: "", _ADMIN: seguridad.ROL_ADMIN, _STOCK: seguridad.ROL_STOCK}
+_TEXTO_ROL = {seguridad.ROL_ADMIN: _ADMIN, seguridad.ROL_STOCK: _STOCK}
 
 COLUMNAS = [
     ("fecha", "Fecha y hora", 190, "w"),
@@ -56,11 +66,16 @@ class PantallaConfiguracion(ctk.CTkFrame):
         # Con scroll: en ventanas bajas todas las secciones siguen alcanzables.
         self._cuerpo = ctk.CTkScrollableFrame(self, fg_color="transparent")
         self._cuerpo.pack(fill="both", expand=True)
+        # «Pestañas visibles» y «Respaldos» no se ven: están en una zona oculta
+        # que solo abre el dueño con Ctrl+Mayús+S (pide la clave de recuperación).
+        self._zona = ctk.CTkFrame(self._cuerpo, fg_color="transparent")
         self._crear_tienda()
-        self._crear_pestanas()
+        self._crear_tamano()
         self._crear_usuarios()
-        self._crear_respaldos()
-        self._crear_excel()
+        self._crear_zona_oculta()
+        raiz = self.winfo_toplevel()
+        for atajo in ("<Control-Shift-S>", "<Control-Shift-s>"):
+            raiz.bind(atajo, self._atajo_zona, add="+")
 
     # --------------------------------------------------------------- armado
     def _crear_tienda(self):
@@ -86,9 +101,56 @@ class PantallaConfiguracion(ctk.CTkFrame):
               "secundario", ancho=160).grid(row=2, column=1, padx=(8, 16),
                                             pady=(0, 16))
 
+    # ------------------------------------------------------------ zona oculta
+    def _crear_zona_oculta(self):
+        ctk.CTkLabel(self._zona, anchor="w", text_color=e.COLOR_TEXTO_SUAVE,
+                     text="Zona del dueño. Se cierra sola al salir de "
+                          "Configuración, o con Ctrl+Mayús+S."
+                     ).pack(fill="x", pady=(0, e.ESPACIO))
+        self._crear_claves()
+        self._crear_pestanas()
+        self._crear_respaldos()
+        self._crear_excel()
+
+    def _cerrar_zona(self):
+        self._zona.pack_forget()
+        self._subir()
+
+    def _subir(self):
+        """Vuelve al inicio de la pantalla (si no, al achicarse el contenido
+        queda el área en blanco por estar desplazada hacia abajo)."""
+        try:
+            self.update_idletasks()
+            self._cuerpo._parent_canvas.yview_moveto(0.0)
+        except Exception:
+            pass
+
+    def _atajo_zona(self, _evento=None):
+        """Ctrl+Mayús+S: abre o cierra la zona oculta (solo con Configuración a
+        la vista; para abrirla hace falta la clave de recuperación)."""
+        if not self.winfo_ismapped():
+            return
+        if self._zona.winfo_ismapped():
+            self._cerrar_zona()
+            return
+        dialogo = DialogoClaveDueno(
+            self, titulo="Zona oculta de Configuración",
+            texto="Escribe la clave de recuperación del dueño.",
+            texto_boton="Abrir", accion=seguridad.comprobar_clave_recuperacion,
+            encabezado="Clave de recuperación", etiqueta="Clave de recuperación")
+        self.wait_window(dialogo)
+        if not dialogo.resultado:
+            return
+        self._zona.pack(fill="x", pady=(e.ESPACIO, 0))
+        self.update_idletasks()
+        try:
+            self._cuerpo._parent_canvas.yview_moveto(1.0)
+        except Exception:
+            pass
+
     # ------------------------------------------------------- pestañas visibles
     def _crear_pestanas(self):
-        panel = ctk.CTkFrame(self._cuerpo, border_width=1,
+        panel = ctk.CTkFrame(self._zona, border_width=1,
                              border_color=e.COLOR_BORDE)
         panel.pack(fill="x", pady=(0, e.ESPACIO))
         ctk.CTkLabel(panel, text="Pestañas visibles en esta PC", anchor="w",
@@ -99,7 +161,7 @@ class PantallaConfiguracion(ctk.CTkFrame):
                      text="Quita de la barra las pestañas que esta computadora no "
                           "usa. Solo se ocultan: no se borra nada y el resto del "
                           "programa sigue igual. Ventas y Configuración siempre "
-                          "se ven. Cambiar esto pide la contraseña del dueño."
+                          "se ven. Cambiar esto pide la clave de administración."
                      ).pack(fill="x", padx=16, pady=(0, 8))
         fila = ctk.CTkFrame(panel, fg_color="transparent")
         fila.pack(fill="x", padx=16, pady=(0, 16))
@@ -111,6 +173,183 @@ class PantallaConfiguracion(ctk.CTkFrame):
             casilla.pack(side="left", padx=(0, 24))
             self._casillas[nombre] = casilla
 
+    # ---------------------------------------------------- claves de las pestañas
+    def _crear_claves(self):
+        panel = ctk.CTkFrame(self._zona, border_width=1,
+                             border_color=e.COLOR_BORDE)
+        panel.pack(fill="x", pady=(0, e.ESPACIO))
+        panel.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(panel, text="Claves de las pestañas", anchor="w",
+                     font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")
+                     ).grid(row=0, column=0, columnspan=3, sticky="ew",
+                            padx=16, pady=(14, 2))
+        ctk.CTkLabel(panel, anchor="w", justify="left", wraplength=760,
+                     text_color=e.COLOR_TEXTO_SUAVE,
+                     text="Elige qué clave abre cada pestaña. «Propia» es una "
+                          f"clave solo de esa pestaña, que creas aquí mismo "
+                          f"(hasta {seguridad.MAX_PROPIAS}). Cada cambio pide "
+                          "la clave de administración. Ventas no entra en la "
+                          "lista: ahí se entra con el usuario."
+                     ).grid(row=1, column=0, columnspan=3, sticky="ew",
+                            padx=16, pady=(0, 8))
+        self._menus_claves, self._b_propia = {}, {}
+        for i, nombre in enumerate(pestanas.CON_CLAVE, start=2):
+            ctk.CTkLabel(panel, text=nombre, anchor="w", width=170
+                         ).grid(row=i, column=0, sticky="w", padx=(16, 8), pady=3)
+            menu = ctk.CTkOptionMenu(
+                panel, width=210, height=e.ALTO_CONTROL, values=list(_OPCIONES),
+                command=lambda v, n=nombre: self._elegir_clave(n, v))
+            menu.grid(row=i, column=1, sticky="w", pady=3)
+            b = boton(panel, "Cambiar su clave",
+                      lambda n=nombre: self._cambiar_propia(n),
+                      "secundario", ancho=170)
+            b.grid(row=i, column=2, sticky="e", padx=(8, 16), pady=3)
+            self._menus_claves[nombre], self._b_propia[nombre] = menu, b
+        ctk.CTkFrame(panel, height=10, fg_color="transparent").grid(
+            row=len(pestanas.CON_CLAVE) + 2, column=0)
+
+    def _cargar_claves(self):
+        for nombre, menu in self._menus_claves.items():
+            rol = pestanas.rol_de(nombre)
+            propia = seguridad.es_propia(rol or "")
+            menu.set(_TEXTO_ROL.get(rol, _PROPIA) if rol else _NINGUNA)
+            if propia:
+                self._b_propia[nombre].grid()
+            else:
+                self._b_propia[nombre].grid_remove()
+
+    def _pedir_admin(self, titulo):
+        """Pide la clave de administración. Devuelve la clave escrita (así se
+        puede usar en el mismo paso) o None si se canceló."""
+        guardada = {}
+
+        def accion(clave, lugar=""):
+            seguridad.comprobar_clave_dueno(clave, lugar=lugar)
+            guardada["clave"] = clave
+        dialogo = DialogoClaveDueno(
+            self, titulo=titulo,
+            texto="Escribe la clave de administración para cambiarlo.",
+            texto_boton="Guardar", accion=accion,
+            encabezado="Clave de administración", etiqueta="Clave")
+        self.wait_window(dialogo)
+        return guardada.get("clave") if dialogo.resultado else None
+
+    def _elegir_clave(self, nombre, texto):
+        """Cambió el menú de una pestaña: se guarda qué clave la abre."""
+        anterior = pestanas.rol_de(nombre)
+        rol = _ROL_TEXTO.get(texto, "")
+        if texto == _PROPIA:
+            rol = seguridad.rol_propio(nombre)
+            admin = (self._pedir_admin(f"Clave de {nombre}")
+                     if seguridad.clave_creada(rol)
+                     else self._crear_propia(nombre, rol))
+        else:
+            admin = self._pedir_admin(f"Clave de {nombre}")
+        if not admin:
+            self._cargar_claves()                 # se canceló: nada cambia
+            return
+        try:
+            pestanas.poner_rol(nombre, rol)
+            if seguridad.es_propia(anterior or "") and anterior != rol:
+                seguridad.borrar_clave(anterior, admin)
+        except ValueError as error:
+            self.alerta.mostrar(str(error), "error")
+        else:
+            self.alerta.mostrar(
+                f"«{nombre}»: {texto[0].lower() + texto[1:]}." if rol
+                else f"«{nombre}» ahora no pide clave.", "ok")
+        self._cargar_claves()
+
+    def _crear_propia(self, nombre, rol):
+        """Pide la clave nueva de esa pestaña y la de administración.
+        Devuelve la clave de administración escrita, o None."""
+        guardada = {}
+
+        def accion(v):
+            self._iguales(v["clave"], v["repetir"])
+            seguridad.poner_clave(rol, v["clave"], v["admin"])
+            guardada["clave"] = v["admin"]
+        pedir_formulario(
+            self, f"Clave propia de {nombre}",
+            [("clave", f"Clave nueva para {nombre}", True),
+             ("repetir", "Repite la clave nueva", True),
+             ("admin", "Clave de administración", True)],
+            "Crear", accion,
+            texto=f"Esta clave abrirá solo «{nombre}». Si después le pones otra "
+                  "clave a esta pestaña o se la quitas, esta se borra.")
+        return guardada.get("clave")
+
+    def _cambiar_propia(self, nombre):
+        """Cambia la contraseña de la clave propia de una pestaña."""
+        rol = seguridad.rol_propio(nombre)
+
+        def accion(v):
+            self._iguales(v["clave"], v["repetir"])
+            seguridad.poner_clave(rol, v["clave"], v["admin"])
+        if pedir_formulario(
+                self, f"Cambiar la clave de {nombre}",
+                [("clave", f"Clave nueva para {nombre}", True),
+                 ("repetir", "Repite la clave nueva", True),
+                 ("admin", "Clave de administración", True)],
+                "Cambiar", accion,
+                texto=f"Solo cambia la clave que abre «{nombre}»."):
+            self.alerta.mostrar(f"La clave de «{nombre}» se cambió.", "ok")
+
+    def _crear_tamano(self):
+        panel = ctk.CTkFrame(self._cuerpo, border_width=1,
+                             border_color=e.COLOR_BORDE)
+        panel.pack(fill="x", pady=(0, e.ESPACIO))
+        ctk.CTkLabel(panel, text="Tamaño del programa en esta PC", anchor="w",
+                     font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")
+                     ).pack(fill="x", padx=16, pady=(14, 2))
+        ctk.CTkLabel(panel, anchor="w", justify="left", wraplength=760,
+                     text_color=e.COLOR_TEXTO_SUAVE,
+                     text="Agranda la letra y todo el programa por igual. Se aplica "
+                          "al cerrar y volver a abrir el programa. Solo se ofrecen "
+                          "los tamaños que caben en la pantalla de esta PC."
+                     ).pack(fill="x", padx=16, pady=(0, 8))
+        fila = ctk.CTkFrame(panel, fg_color="transparent")
+        fila.pack(fill="x", padx=16, pady=(0, 4))
+        self._tamano = ctk.IntVar(value=escala.porcentaje())
+        self._radios = {}
+        for pct in escala.OPCIONES:
+            radio = ctk.CTkRadioButton(
+                fila, text="Normal" if pct == 100 else f"{pct} %",
+                variable=self._tamano, value=pct,
+                command=lambda p=pct: self._cambiar_tamano(p))
+            radio.pack(side="left", padx=(0, 24))
+            self._radios[pct] = radio
+        self._nota_tamano = ctk.CTkLabel(panel, text="", anchor="w",
+                                         justify="left", wraplength=760,
+                                         text_color=e.COLOR_TEXTO_SUAVE)
+        self._nota_tamano.pack(fill="x", padx=16, pady=(0, 14))
+
+    def _cargar_tamano(self):
+        """Marca el tamaño guardado y apaga los que no caben en la pantalla."""
+        ventana = self.winfo_toplevel()
+        aplicado = getattr(ventana, "factor_aplicado", 1.0)
+        barra = getattr(ventana, "_barra", None)
+        ancho_barra = (barra.winfo_reqwidth() / aplicado) if barra else 1100
+        ancho, alto = self.winfo_screenwidth(), self.winfo_screenheight()
+        self._tamano.set(escala.porcentaje())
+        sin_espacio = []
+        for pct, radio in self._radios.items():
+            cabe = escala.cabe(pct, ancho, alto, ancho_barra)
+            radio.configure(state="normal" if cabe or pct == escala.porcentaje()
+                            else "disabled")
+            if not cabe:
+                sin_espacio.append(pct)
+        self._nota_tamano.configure(
+            text=(f"Pantalla de esta PC: {ancho} × {alto}."
+                  + (f" No caben: {', '.join(str(p) + ' %' for p in sin_espacio)}."
+                     if sin_espacio else "")))
+
+    def _cambiar_tamano(self, pct):
+        escala.poner(pct)
+        self.alerta.mostrar(
+            "Tamaño guardado. Cierra el programa y ábrelo de nuevo para verlo.",
+            "ok")
+
     def _cargar_pestanas(self):
         for nombre, casilla in self._casillas.items():
             if pestanas.esta_oculta(nombre):
@@ -119,15 +358,16 @@ class PantallaConfiguracion(ctk.CTkFrame):
                 casilla.select()
 
     def _cambiar_pestana(self, nombre):
-        """Marcada = se ve. Pide la contraseña del dueño; si no se escribe bien,
+        """Marcada = se ve. Pide la clave de administración; si no se escribe bien,
         la casilla vuelve a como estaba."""
         casilla = self._casillas[nombre]
         quiere_ver = bool(casilla.get())
         dialogo = DialogoClaveDueno(
             self, titulo=f"{'Mostrar' if quiere_ver else 'Ocultar'} {nombre}",
-            texto="Escribe la contraseña del dueño para cambiar las pestañas "
-                  "de esta PC.",
-            texto_boton="Guardar", accion=seguridad.comprobar_clave_dueno)
+            texto="Escribe la clave de administración para cambiar las "
+                  "pestañas de esta PC.",
+            texto_boton="Guardar", accion=seguridad.comprobar_clave_dueno,
+            encabezado="Clave de administración", etiqueta="Clave")
         self.wait_window(dialogo)
         if not dialogo.resultado:
             self._cargar_pestanas()          # vuelve a como estaba
@@ -141,12 +381,13 @@ class PantallaConfiguracion(ctk.CTkFrame):
 
     def _cambiar_nombre_tienda(self):
         def accion(v):
-            seguridad.comprobar_clave_dueno(v["dueno"])
+            seguridad.comprobar_clave_dueno(v["dueno"],
+                                            lugar="Cambiar el nombre de la tienda")
             tienda.guardar_nombre(v["nombre"])
         if pedir_formulario(
                 self, "Nombre de la tienda",
                 [("nombre", "Nombre de la tienda", False),
-                 ("dueno", "Contraseña del dueño", True)],
+                 ("dueno", "Clave de administración", True)],
                 "Guardar", accion):
             self._cargar_tienda()
             ventana = self.winfo_toplevel()
@@ -170,9 +411,10 @@ class PantallaConfiguracion(ctk.CTkFrame):
                      text_color=e.COLOR_TEXTO_SUAVE,
                      text="Cada persona que vende entra con su usuario y su "
                           "contraseña; su nombre queda anotado en lo que registra. "
-                          "La contraseña del dueño es otra y sirve para la "
-                          "ganancia, Inventario, Compras, Huella digital y el "
-                          "Excel. Crear o quitar usuarios también la pide."
+                          "Aparte están las claves que abren las pestañas: la "
+                          "de administración (también la ganancia), la de stock "
+                          "y las propias de cada pestaña. Cada una abre solo "
+                          "lo suyo."
                      ).grid(row=1, column=0, columnspan=2, sticky="ew",
                             padx=16, pady=(0, 8))
         self._t_usuarios = Tabla(panel, [("nombre", "Usuario", 300, "w", True),
@@ -197,11 +439,17 @@ class PantallaConfiguracion(ctk.CTkFrame):
                    pady=(0, 16))
         boton(fila2, "Cambiar mi contraseña", self._cambiar_mi_clave,
               "secundario", ancho=190).pack(side="left", padx=(0, 8))
-        boton(fila2, "Cambiar contraseña del dueño", self._cambiar_clave_dueno,
+        boton(fila2, "Cambiar clave de administración",
+              self._cambiar_clave_dueno, "secundario",
+              ancho=230).pack(side="left", padx=(0, 8))
+        self._b_stock = boton(fila2, "Clave de stock", self._clave_stock,
+                              "secundario", ancho=200)
+        self._b_stock.pack(side="left", padx=(0, 8))
+        boton(fila2, "Nueva clave de recuperación", self._nueva_recuperacion,
               "secundario", ancho=230).pack(side="left")
 
     def _crear_respaldos(self):
-        panel = ctk.CTkFrame(self._cuerpo, border_width=1,
+        panel = ctk.CTkFrame(self._zona, border_width=1,
                              border_color=e.COLOR_BORDE)
         panel.pack(fill="x")
         panel.grid_columnconfigure(0, weight=1)
@@ -256,7 +504,7 @@ class PantallaConfiguracion(ctk.CTkFrame):
         self._boton_restaurar.configure(state="disabled")
 
     def _crear_excel(self):
-        panel = ctk.CTkFrame(self._cuerpo, border_width=1,
+        panel = ctk.CTkFrame(self._zona, border_width=1,
                              border_color=e.COLOR_BORDE)
         panel.pack(fill="x", pady=(e.ESPACIO, 0))
         panel.grid_columnconfigure(0, weight=1)
@@ -291,6 +539,9 @@ class PantallaConfiguracion(ctk.CTkFrame):
         self._t_usuarios.cargar([
             (u["id"], (u["nombre"], "(tú)" if u["nombre"] == yo else ""), "")
             for u in self._usuarios])
+        self._b_stock.configure(text="Cambiar clave de stock"
+                                if seguridad.clave_stock_creada()
+                                else "Crear clave de stock")
 
     def _usuario_elegido(self):
         elegido = self._t_usuarios.seleccionado()
@@ -307,7 +558,7 @@ class PantallaConfiguracion(ctk.CTkFrame):
 
     def _nuevo_usuario(self):
         def accion(v):
-            seguridad.comprobar_clave_dueno(v["dueno"])
+            seguridad.comprobar_clave_dueno(v["dueno"], lugar="Crear un usuario")
             self._iguales(v["clave"], v["repetir"])
             self._nombre_creado = seguridad.formato_nombre(v["nombre"])
             seguridad.crear_usuario(v["nombre"], v["clave"])
@@ -316,7 +567,7 @@ class PantallaConfiguracion(ctk.CTkFrame):
                 [("nombre", "Nombre de la persona (ej.: Marta)", False),
                  ("clave", "Contraseña del usuario", True),
                  ("repetir", "Repite la contraseña", True),
-                 ("dueno", "Contraseña del dueño", True)],
+                 ("dueno", "Clave de administración", True)],
                 "Crear usuario", accion,
                 texto="El usuario se llamará Analista-Nombre."):
             self._cargar_usuarios()
@@ -327,10 +578,10 @@ class PantallaConfiguracion(ctk.CTkFrame):
         if u is None:
             return
         def accion(v):
-            seguridad.comprobar_clave_dueno(v["dueno"])
+            seguridad.comprobar_clave_dueno(v["dueno"], lugar="Quitar un usuario")
             seguridad.quitar_usuario(u["id"])
         if pedir_formulario(
-                self, "Quitar usuario", [("dueno", "Contraseña del dueño", True)],
+                self, "Quitar usuario", [("dueno", "Clave de administración", True)],
                 "Quitar", accion, peligro=True,
                 texto=f"Se quitará a {u['nombre']}. Lo que ya registró conserva "
                       "su nombre."):
@@ -342,14 +593,15 @@ class PantallaConfiguracion(ctk.CTkFrame):
         if u is None:
             return
         def accion(v):
-            seguridad.comprobar_clave_dueno(v["dueno"])
+            seguridad.comprobar_clave_dueno(
+                v["dueno"], lugar="Cambiar la contraseña de un usuario")
             self._iguales(v["clave"], v["repetir"])
             seguridad.poner_clave_usuario(u["id"], v["clave"])
         if pedir_formulario(
                 self, "Contraseña nueva",
                 [("clave", f"Contraseña nueva para {u['nombre']}", True),
                  ("repetir", "Repite la contraseña", True),
-                 ("dueno", "Contraseña del dueño", True)],
+                 ("dueno", "Clave de administración", True)],
                 "Guardar", accion,
                 texto="Sirve cuando el usuario olvidó la suya."):
             self.alerta.mostrar(f"Contraseña de {u['nombre']} cambiada.", "ok")
@@ -369,24 +621,80 @@ class PantallaConfiguracion(ctk.CTkFrame):
             self.alerta.mostrar("Tu contraseña se cambió.", "ok")
 
     def _cambiar_clave_dueno(self):
+        """Pone otra clave de administración. Pide la clave de recuperación
+        (la guarda el dueño) y entrega una clave de recuperación nueva."""
+        recuperacion = []
+
         def accion(v):
             self._iguales(v["clave"], v["repetir"])
-            seguridad.cambiar_clave_dueno(v["actual"], v["clave"])
+            recuperacion.append(seguridad.restablecer_clave_dueno(
+                v["recuperacion"], v["clave"]))
         if pedir_formulario(
-                self, "Cambiar contraseña del dueño",
-                [("actual", "Contraseña actual del dueño", True),
-                 ("clave", "Contraseña nueva del dueño", True),
-                 ("repetir", "Repite la contraseña nueva", True)],
+                self, "Cambiar clave de administración",
+                [("recuperacion", "Clave de recuperación", True),
+                 ("clave", "Clave de administración nueva", True),
+                 ("repetir", "Repite la clave nueva", True)],
                 "Cambiar", accion,
-                texto="Esta es la que protege la ganancia, Inventario, Compras, "
-                      "Huella digital y el Excel."):
-            self.alerta.mostrar("La contraseña del dueño se cambió.", "ok")
+                texto="Se pide la clave de recuperación del dueño. Al cambiar, "
+                      "se entrega una clave de recuperación NUEVA: la anterior "
+                      "deja de servir."):
+            from app.interfaz.pantallas.login import _DialogoClaveRecuperacion
+            dialogo = _DialogoClaveRecuperacion(self, recuperacion[0])
+            self.wait_window(dialogo)
+            self.alerta.mostrar("La clave de administración se cambió.", "ok")
+
+    def _nueva_recuperacion(self):
+        """El dueño perdió el papel: saca una clave de recuperación nueva con
+        la clave de administración. La anterior deja de servir."""
+        if not confirmar(self, "Clave de recuperación nueva",
+                         "La clave de recuperación que tengas anotada dejará de "
+                         "servir y se mostrará una nueva. ¿Seguir?",
+                         "Sí, sacar una nueva"):
+            return
+        nueva = []
+
+        def accion(clave, lugar=""):
+            nueva.append(seguridad.nueva_clave_recuperacion(clave))
+        dialogo = DialogoClaveDueno(
+            self, titulo="Nueva clave de recuperación",
+            texto="Escribe la clave de administración.",
+            texto_boton="Crear", accion=accion,
+            encabezado="Clave de administración", etiqueta="Clave")
+        self.wait_window(dialogo)
+        if not dialogo.resultado:
+            return
+        from app.interfaz.pantallas.login import _DialogoClaveRecuperacion
+        self.wait_window(_DialogoClaveRecuperacion(
+            self, nueva[0], "Guarda tu clave de recuperación nueva"))
+        self.alerta.mostrar("Clave de recuperación nueva. La anterior ya no "
+                            "sirve.", "ok")
+
+    def _clave_stock(self):
+        """Crea o cambia la clave de stock (Inventario, Compras, Proveedores)."""
+        def accion(v):
+            self._iguales(v["clave"], v["repetir"])
+            seguridad.poner_clave_stock(v["clave"], v["admin"])
+        creada = seguridad.clave_stock_creada()
+        if pedir_formulario(
+                self, "Cambiar la clave de stock" if creada
+                else "Crear la clave de stock",
+                [("clave", "Clave de stock nueva", True),
+                 ("repetir", "Repite la clave nueva", True),
+                 ("admin", "Clave de administración", True)],
+                "Guardar", accion,
+                texto="La usa quien lleva el stock: abre Inventario, Compras "
+                      "y Proveedores, y nada más."):
+            self._cargar_usuarios()
+            self.alerta.mostrar("La clave de stock quedó guardada.", "ok")
 
     # ------------------------------------------------------------- mostrar
     def refrescar(self):
         """Se llama al abrir la pestaña."""
+        self._cerrar_zona()
         self._cargar_tienda()
         self._cargar_pestanas()
+        self._cargar_tamano()
+        self._cargar_claves()
         self._cargar_usuarios()
         self._lista = respaldos.listar()
         self._tabla.cargar([

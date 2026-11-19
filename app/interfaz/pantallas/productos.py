@@ -3,11 +3,14 @@ import customtkinter as ctk
 
 from app import config
 from app.interfaz import estilos as e
+from app.interfaz.dialogo_formulario import pedir_formulario
 from app.interfaz.componentes import (Alerta, Campo, CampoLista, Tabla,
                                       TarjetaResumen, boton, confirmar)
 from app.servicios import inventario
 from app.utilidades.formato import entero, moneda
 from app.utilidades.validaciones import a_entero, a_numero
+
+CODIGO_NUEVO = "Automático"              # lo que se ve en Código al crear
 
 COLUMNAS = [
     ("codigo", "Código", 80, "w"),
@@ -110,6 +113,7 @@ class PantallaProductos(ctk.CTkFrame):
         panel.grid(row=0, column=1, sticky="ns", padx=(e.MARGEN, 0))
         panel.grid_propagate(False)
         panel.grid_columnconfigure((0, 1), weight=1, uniform="col")
+        panel.grid_rowconfigure(7, weight=1)    # empuja «Quitar categoría» al fondo
 
         self._titulo_form = ctk.CTkLabel(
             panel, text="", anchor="w",
@@ -123,23 +127,33 @@ class PantallaProductos(ctk.CTkFrame):
         self.f_nombre = Campo(panel, "Producto")
         self.f_nombre.grid(row=2, column=0, columnspan=2, sticky="ew",
                            padx=16, pady=4)
-        self.f_codigo = Campo(panel, "Código", ayuda="Automático")
         self.f_costo = Campo(panel, "Costo", ayuda="0.00")
         self.f_unidad = Campo(panel, "Precio unidad", ayuda="0.00")
         self.f_mayor = Campo(panel, "Precio por mayor", ayuda="0.00")
         self.f_stock = Campo(panel, "Stock", ayuda="0")
-        self.f_minimo = Campo(panel, "Stock mínimo", ayuda="12")
-        pares = [(self.f_codigo, self.f_minimo), (self.f_costo, self.f_unidad),
-                 (self.f_mayor, self.f_stock)]
+        # El stock mínimo y el código los pone el programa: se ven, pero no se
+        # escriben (en gris).
+        self.f_minimo = Campo(panel, "Stock mínimo")
+        self.f_codigo = Campo(panel, "Código")
+        for campo in (self.f_minimo, self.f_codigo):
+            campo.caja.configure(fg_color=e.COLOR_NEUTRO,
+                                 text_color=e.COLOR_TEXTO_SUAVE)
+        self._poner_fijo(self.f_minimo, config.STOCK_MINIMO_DEFECTO)
+        self._minimo_actual = config.STOCK_MINIMO_DEFECTO
+        self._poner_codigo(CODIGO_NUEVO)
+        pares = [(self.f_stock, self.f_costo), (self.f_mayor, self.f_unidad),
+                 (self.f_minimo, self.f_codigo)]
         for fila, (izq, der) in enumerate(pares, start=3):
             izq.grid(row=fila, column=0, sticky="ew", padx=(16, 6), pady=4)
             der.grid(row=fila, column=1, sticky="ew", padx=(6, 16), pady=4)
 
-        self._campos = [self.f_nombre, self.f_codigo, self.f_costo,
-                        self.f_unidad, self.f_mayor, self.f_stock,
-                        self.f_minimo]
+        self._campos = [self.f_nombre, self.f_costo, self.f_unidad,
+                        self.f_mayor, self.f_stock]
         for campo in self._campos:
             campo.al_enter(self.guardar)
+        self._ordenar_tab([self.f_categoria.caja, self.f_nombre.caja,
+                           self.f_stock.caja, self.f_costo.caja,
+                           self.f_mayor.caja, self.f_unidad.caja])
 
         botones = ctk.CTkFrame(panel, fg_color="transparent")
         botones.grid(row=6, column=0, columnspan=2, sticky="ew",
@@ -151,6 +165,43 @@ class PantallaProductos(ctk.CTkFrame):
         self._boton_quitar = boton(botones, "Quitar", self.quitar, "peligro",
                                    ancho=90)
         self._boton_quitar.pack(side="right")
+        boton(panel, "Quitar categoría", self.quitar_categoria, "secundario"
+              ).grid(row=7, column=0, columnspan=2, sticky="sew",
+                     padx=16, pady=(10, 14))
+
+    @staticmethod
+    def _ordenar_tab(cajas):
+        """Tab pasa de una caja a la siguiente en este orden (Mayús+Tab, a la
+        anterior); la última vuelve a la primera."""
+        for i, caja in enumerate(cajas):
+            siguiente, anterior = cajas[(i + 1) % len(cajas)], cajas[i - 1]
+
+            def ir(destino):
+                def mover(_ev):
+                    destino.focus_set()
+                    if hasattr(destino, "select_range"):
+                        destino.select_range(0, "end")
+                    return "break"
+                return mover
+            caja.bind("<Tab>", ir(siguiente))
+            caja.bind("<ISO_Left_Tab>", ir(anterior))
+            caja.bind("<Shift-Tab>", ir(anterior))
+
+    @staticmethod
+    def _poner_fijo(campo, valor):
+        """Los campos en gris están deshabilitados: se habilitan un instante
+        para mostrar su valor."""
+        campo.desactivar(False)
+        campo.poner(valor)
+        campo.desactivar(True)
+
+    def _poner_codigo(self, texto):
+        self._codigo_actual = "" if texto == CODIGO_NUEVO else texto
+        self._poner_fijo(self.f_codigo, texto)
+
+    def _poner_minimo(self, valor):
+        self._minimo_actual = int(valor)
+        self._poner_fijo(self.f_minimo, valor)
 
     def _actualizar_categorias(self):
         self.f_categoria.cambiar_valores(inventario.listar_categorias())
@@ -169,7 +220,8 @@ class PantallaProductos(ctk.CTkFrame):
         self.f_categoria.limpiar()
         for campo in self._campos:
             campo.limpiar()
-        self.f_minimo.poner(config.STOCK_MINIMO_DEFECTO)
+        self._poner_minimo(config.STOCK_MINIMO_DEFECTO)
+        self._poner_codigo(CODIGO_NUEVO)
         self._boton_quitar.configure(state="disabled")
         self.f_nombre.foco()
 
@@ -184,12 +236,12 @@ class PantallaProductos(ctk.CTkFrame):
         self._actualizar_categorias()
         self.f_categoria.poner(producto.categoria)
         self.f_nombre.poner(producto.nombre)
-        self.f_codigo.poner(producto.codigo)
+        self._poner_codigo(producto.codigo)
         self.f_costo.poner(self._texto_numero(producto.costo))
         self.f_unidad.poner(self._texto_numero(producto.precio_unidad))
         self.f_mayor.poner(self._texto_numero(producto.precio_mayor))
         self.f_stock.poner(producto.stock)
-        self.f_minimo.poner(producto.stock_minimo)
+        self._poner_minimo(producto.stock_minimo)
         self._boton_quitar.configure(state="normal")
 
     def guardar(self):
@@ -202,8 +254,8 @@ class PantallaProductos(ctk.CTkFrame):
                 precio_unidad=a_numero(self.f_unidad.obtener(), "Precio unidad"),
                 precio_mayor=a_numero(self.f_mayor.obtener(), "Precio por mayor"),
                 stock=a_entero(self.f_stock.obtener(), "Stock"),
-                stock_minimo=a_entero(self.f_minimo.obtener(), "Stock mínimo"),
-                codigo=self.f_codigo.obtener())
+                stock_minimo=self._minimo_actual,
+                codigo=self._codigo_actual)
             if self._producto_id is None:
                 producto = inventario.crear_producto(**datos)
                 verbo = "creado"
@@ -218,6 +270,33 @@ class PantallaProductos(ctk.CTkFrame):
         self.refrescar()
         self.alerta.mostrar(
             f"Producto {verbo}: {producto.codigo} - {producto.nombre}", "ok")
+
+    def quitar_categoria(self):
+        """Quita la categoría elegida: sus productos pasan a otra."""
+        categoria = " ".join(self.f_categoria.obtener().split())
+        if not categoria:
+            self.alerta.mostrar("Elige arriba la categoría que quieres quitar.",
+                                "error")
+            return
+        n = inventario.productos_de_categoria(categoria)
+        if n == 0:
+            self.alerta.mostrar(
+                f"La categoría «{categoria}» no tiene productos: ya no aparece "
+                "en la lista.", "aviso")
+            return
+
+        def accion(valores):
+            inventario.quitar_categoria(categoria, valores["nueva"])
+        if pedir_formulario(
+                self, "Quitar categoría",
+                [("nueva", "Los productos pasan a la categoría", False)],
+                "Quitar categoría", accion, peligro=True,
+                texto=f"«{categoria}» tiene {n} producto(s). Escribe la "
+                      "categoría correcta (por ejemplo la bien escrita). Los "
+                      "códigos no cambian."):
+            self.nuevo()
+            self.refrescar()
+            self.alerta.mostrar(f"Categoría «{categoria}» quitada.", "ok")
 
     def quitar(self):
         """Quita el producto elegido del inventario (queda oculto)."""

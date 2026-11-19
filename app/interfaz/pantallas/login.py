@@ -1,7 +1,7 @@
 """Ventana de ingreso: se abre SIEMPRE al iniciar el programa.
 
 - Primera vez (todavía no hay usuarios): se crea el primer usuario, la
-  contraseña del dueño (la de la ganancia) y se entrega la clave de recuperación.
+  clave de administración (la de la ganancia) y se entrega la de recuperación.
 - Después: usuario + contraseña. «Olvidé mi contraseña» usa la clave de
   recuperación.
 Si se cierra la ventana sin entrar, el programa no se abre (entro = False).
@@ -112,7 +112,7 @@ class _DialogoRecuperar(ctk.CTkToplevel):
                                   ayuda="XXXX-XXXX-XXXX-XXXX")
         self.recuperacion.pack(fill="x", padx=18, pady=(0, 8))
         self.cual = ctk.CTkSegmentedButton(
-            cuerpo, values=["Contraseña de usuario", "Contraseña del dueño"],
+            cuerpo, values=["Contraseña de usuario", "Clave de administración"],
             command=self._cambiar_cual, height=e.ALTO_CONTROL)
         self.cual.set("Contraseña de usuario")
         self.cual.pack(fill="x", padx=18, pady=(0, 8))
@@ -267,7 +267,7 @@ class VentanaIngreso(ctk.CTk):
     def _mostrar_primera_vez(self):
         cuerpo = self._nuevo_cuerpo(
             "Primer uso",
-            "Crea el primer usuario y la contraseña del dueño. La del dueño "
+            "Crea el primer usuario y la clave de administración. Esa clave "
             "solo la debe saber el dueño: protege la ganancia.")
         self.tienda = Campo(cuerpo, "Nombre de la tienda", ancho=340,
                             ayuda="Ej.: La Feria")
@@ -280,10 +280,10 @@ class VentanaIngreso(ctk.CTk):
         self.clave_u2 = _clave(Campo(cuerpo, "Repite la contraseña del usuario",
                                      ancho=340))
         self.clave_u2.pack(fill="x", padx=40, pady=(0, 8))
-        self.clave_d = _clave(Campo(cuerpo, "Contraseña del dueño (ganancia)",
+        self.clave_d = _clave(Campo(cuerpo, "Clave de administración (ganancia)",
                                     ancho=340))
         self.clave_d.pack(fill="x", padx=40, pady=(0, 8))
-        self.clave_d2 = _clave(Campo(cuerpo, "Repite la contraseña del dueño",
+        self.clave_d2 = _clave(Campo(cuerpo, "Repite la clave de administración",
                                      ancho=340))
         self.clave_d2.pack(fill="x", padx=40, pady=(0, 8))
         self.clave_d2.al_enter(self._crear)

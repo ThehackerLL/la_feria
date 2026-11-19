@@ -2,12 +2,12 @@
 
 El Excel es una FOTO del periodo: muestra lo mismo que la pantalla Reportes.
 La hoja «Ventas» (una fila por producto, con usuario, descuento y ganancia)
-siempre lleva ganancia: la pantalla pide la contraseña del dueño para exportar.
+siempre lleva ganancia: la pestaña Caja y reportes pide su clave al entrar.
 En las demás hojas, los costos y la ganancia solo se incluyen si
 `con_costos=True` (la pantalla lo pide cuando la ganancia está visible).
 
-Hojas: Resumen, Día por día (o Mes por mes), Ventas, Gastos, Más vendidos,
-Productos parados y Cierres de caja. Los gastos siempre salen; la ganancia neta
+Hojas: Resumen, Día por día (o Mes por mes), Ventas, Gastos, Ranking de
+productos y Cierres de caja. Los gastos siempre salen; la ganancia neta
 (ganancia - gastos) solo con `con_costos=True`, igual que la ganancia.
 """
 from datetime import date, datetime
@@ -161,7 +161,7 @@ def _hoja_dias(wb, periodo, con_costos, hoy):
 
 def _hoja_ventas(wb, periodo, hoy):
     """Una fila por producto vendido. Siempre lleva costo y ganancia: el Excel
-    solo se exporta con la contraseña del dueño."""
+    solo se exporta desde Caja y reportes."""
     ws = wb.create_sheet("Ventas")
     _titulo(ws, "Ventas del periodo",
             "Una fila por producto vendido. Descuento = la parte del descuento "
@@ -221,29 +221,37 @@ def _hoja_gastos(wb, periodo, hoy):
 
 
 def _hoja_productos(wb, periodo, con_costos, hoy):
-    ws = wb.create_sheet("Más vendidos")
-    _titulo(ws, "Los 10 productos más vendidos")
-    mas = reportes.mas_vendidos(periodo, hoy)
-    _tabla(ws, 3, ["Producto", "Unidades", "Vendido", "Stock actual"],
-           [(f["nombre"], f["unidades"], f["vendido"], f["stock"]) for f in mas],
-           [None, "0", DINERO, "0"], [34, 12, 16, 14])
-    _pagina(ws)
-    ws = wb.create_sheet("Productos parados")
-    _titulo(ws, "Productos parados",
-            "Tienen stock y casi no se venden. Con «Hoy» se usa la semana.")
-    parados = reportes.productos_parados(periodo, hoy)
-    cab = ["Producto", "Stock", "Vendió", "Última venta", "Situación"] + (["Dinero parado"] if con_costos else [])
+    """Todos los productos del más al menos vendido: los 10 primeros en verde y
+    los 10 últimos en rojo. La ganancia y el dinero parado son datos de costos."""
+    ws = wb.create_sheet("Ranking de productos")
+    _titulo(ws, "Ranking de productos",
+            "Del más vendido al menos vendido del periodo. Verde: los 10 primeros. "
+            "Rojo: los 10 últimos (con «Hoy» solo se listan los vendidos hoy).")
+    ranking = reportes.ranking_productos(periodo, hoy)
+    cab = (["N.º", "Producto", "Stock", "Unidades", "Vendido"]
+           + (["Ganancia"] if con_costos else []) + ["Última venta"]
+           + (["Dinero parado"] if con_costos else []))
     filas = []
-    for f in parados:
-        ult = ("Nunca" if f["dias_sin_vender"] is None else _dmy(f["ultima_venta"]))
-        fila = [f["nombre"], f["stock"], f["vendido"], ult,
-                "No vendió nada" if f["estado"] == "sin_ventas" else "Vendió muy poco"]
-        if con_costos:
-            fila.append(f["valor_parado"])
-        filas.append(fila)
-    fin = _tabla(ws, 4, cab, filas, [None, "0", "0", None, None, DINERO], [34, 10, 10, 16, 20, 16])
+    for f in ranking:
+        ult = "Nunca" if f["dias_sin_vender"] is None else _dmy(f["ultima_venta"])
+        filas.append([f["posicion"], f["nombre"], f["stock"], f["unidades"], f["vendido"]]
+                     + ([f["ganancia"]] if con_costos else []) + [ult]
+                     + ([f["valor_parado"]] if con_costos else []))
+    fmts = ["0", None, "0", "0", DINERO] + ([DINERO] if con_costos else []) + [None] \
+        + ([DINERO] if con_costos else [])
+    anchos = [7, 34, 10, 11, 15] + ([15] if con_costos else []) + [16] \
+        + ([16] if con_costos else [])
+    primera = 4
+    fin = _tabla(ws, primera, cab, filas, fmts, anchos)
+    colores = {"primeros": "DCF2E3", "ultimos": "FBDAD6"}
+    for i, f in enumerate(ranking, primera + 1):
+        if f["marca"]:
+            for j in range(1, len(cab) + 1):
+                ws.cell(row=i, column=j).fill = PatternFill(
+                    "solid", fgColor=colores[f["marca"]])
     if not filas:
-        _sin_datos(ws, fin, "Ningún producto parado en este periodo.")
+        _sin_datos(ws, fin, "No hay productos para mostrar en este periodo.")
+    ws.freeze_panes = "A5"
     _pagina(ws)
 
 
