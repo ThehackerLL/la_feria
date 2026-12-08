@@ -10,6 +10,21 @@ from app.modelos.producto import Producto
 COLUMNAS = ("id, codigo, categoria, nombre, costo, precio_unidad, "
             "precio_mayor, stock, stock_minimo, activo, creado")
 
+# El precio por mayor se ESCRIBE por docena (S/ 22 la docena) pero se guarda
+# por unidad y exacto (22 / 12 = 1.833333): así 12 unidades vuelven a sumar
+# 22.00 y no 21.96.
+DOCENA = 12
+
+
+def mayor_por_docena(precio_unidad_mayor):
+    """1.833333 -> 22.0 (lo que se muestra en pantalla)."""
+    return round((precio_unidad_mayor or 0) * DOCENA, 2)
+
+
+def mayor_por_unidad(precio_docena):
+    """22 -> 1.833333 (lo que se guarda)."""
+    return round((precio_docena or 0) / DOCENA, 6)
+
 
 def _sin_tildes(texto):
     return "".join(c for c in unicodedata.normalize("NFD", texto)
@@ -169,12 +184,21 @@ def crear_producto(nombre, categoria, costo=0, precio_unidad=0, precio_mayor=0,
                                  precio_mayor, stock, stock_minimo)
     with _usar(con) as c:
         repetido = _nombre_repetido(c, nombre)
-        if repetido:
-            quitado = "" if repetido.activo else (
-                " (está quitado: cómpralo de nuevo para reactivarlo)")
+        if repetido and repetido.activo:
             raise ValueError(f"Ya existe un producto con ese nombre: "
-                             f"{repetido.codigo}{quitado}.")
+                             f"{repetido.codigo}.")
         categoria = _categoria_canonica(c, categoria)
+        if repetido:
+            # Estaba quitado pero tiene ventas o compras (por eso no se borró):
+            # vuelve con los datos nuevos y su mismo código, y su historial
+            # sigue unido a él.
+            c.execute(
+                "UPDATE productos SET categoria=?, nombre=?, costo=?, "
+                "precio_unidad=?, precio_mayor=?, stock=?, stock_minimo=?, "
+                "activo=1 WHERE id=?",
+                (categoria, nombre, costo, precio_unidad, precio_mayor, stock,
+                 stock_minimo, repetido.id))
+            return _obtener(c, repetido.id)
         codigo = (codigo or "").strip().upper() or _generar_codigo(c, categoria)
         if c.execute("SELECT 1 FROM productos WHERE codigo = ?",
                      (codigo,)).fetchone():
@@ -200,11 +224,16 @@ def actualizar_producto(producto_id, nombre, categoria, costo, precio_unidad,
         if actual is None:
             raise ValueError("El producto ya no existe.")
         repetido = _nombre_repetido(c, nombre, excepto_id=producto_id)
-        if repetido:
-            quitado = "" if repetido.activo else (
-                " (está quitado: cómpralo de nuevo para reactivarlo)")
+        if repetido and repetido.activo:
             raise ValueError(f"Ya existe otro producto con ese nombre: "
-                             f"{repetido.codigo}{quitado}.")
+                             f"{repetido.codigo}.")
+        if repetido and tiene_historial(repetido.id, con=c):
+            raise ValueError(
+                f"Hay un producto quitado con ese nombre ({repetido.codigo}) que "
+                "tiene ventas anteriores. Para recuperarlo, créalo con «Nuevo» "
+                "usando ese nombre: vuelve con sus ventas y su código.")
+        if repetido:                         # quitado y sin historial: estorba
+            _borrar(c, repetido.id)
         categoria = _categoria_canonica(c, categoria)
         codigo = (codigo or "").strip().upper() or actual.codigo
         otro = c.execute("SELECT 1 FROM productos WHERE codigo = ? AND id != ?",
@@ -255,6 +284,52 @@ def desactivar_producto(producto_id):
     with _usar(None) as c:
         c.execute("UPDATE productos SET activo = 0 WHERE id = ?",
                   (producto_id,))
+
+
+# Dónde puede aparecer un producto ya vendido, comprado o cambiado.
+_HISTORIAL = (("venta_detalle", "producto_id"), ("compra_detalle", "producto_id"),
+              ("devoluciones", "producto_id"), ("devoluciones", "producto_nuevo_id"),
+              ("huella", "producto_id"))
+
+
+def tiene_historial(producto_id, con=None):
+    """True si el producto ya se vendió, se compró o entró en un cambio."""
+    with _usar(con) as c:
+        tablas = {f["name"] for f in c.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'")}
+        return any(
+            c.execute(f"SELECT 1 FROM {tabla} WHERE {columna} = ? LIMIT 1",
+                      (producto_id,)).fetchone()
+            for tabla, columna in _HISTORIAL if tabla in tablas)
+
+
+def _borrar(c, producto_id):
+    """Borra de verdad un producto SIN historial (y su tamaño de paquete)."""
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                 "AND name = 'producto_paquete'").fetchone():
+        c.execute("DELETE FROM producto_paquete WHERE producto_id = ?",
+                  (producto_id,))
+    c.execute("DELETE FROM productos WHERE id = ?", (producto_id,))
+
+
+def quitar_producto(producto_id):
+    """Quita un producto del inventario. Devuelve 'borrado' u 'oculto'.
+
+    - Si nunca se vendió, compró ni cambió: se BORRA por completo de la base
+      (el nombre queda libre para crear otro igual).
+    - Si ya tiene historial no se puede borrar (las ventas, la caja, los
+      reportes y la huella lo necesitan): se oculta. Si después se crea otro
+      producto con el mismo nombre, este vuelve con los datos nuevos.
+    """
+    with _usar(None) as c:
+        if _obtener(c, producto_id) is None:
+            raise ValueError("El producto ya no existe.")
+        if tiene_historial(producto_id, con=c):
+            c.execute("UPDATE productos SET activo = 0 WHERE id = ?",
+                      (producto_id,))
+            return "oculto"
+        _borrar(c, producto_id)
+        return "borrado"
 
 
 # ------------------------------------------------------------------- resumen

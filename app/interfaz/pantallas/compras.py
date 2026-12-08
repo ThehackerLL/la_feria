@@ -181,7 +181,7 @@ class PantallaCompras(ctk.CTkFrame):
         self.f_cantidad = Campo(panel, "Cantidad que llegó", ayuda="0")
         self.f_costo = Campo(panel, "Costo por unidad", ayuda="0.00")
         self.f_unidad = Campo(panel, "Precio unidad", ayuda="0.00")
-        self.f_mayor = Campo(panel, "Precio por mayor", ayuda="0.00")
+        self.f_mayor = Campo(panel, "Precio por mayor (docena)", ayuda="0.00")
         pares = [(self.f_cantidad, self.f_costo), (self.f_unidad, self.f_mayor)]
         for fila, (izq, der) in enumerate(pares, start=6):
             izq.grid(row=fila, column=0, sticky="ew", padx=(16, 6), pady=4)
@@ -372,7 +372,8 @@ class PantallaCompras(ctk.CTkFrame):
         if self._modo.get() == UNIDADES:      # con paquetes, el costo es por paquete
             self.f_costo.poner(self._texto_numero(producto.costo))
         self.f_unidad.poner(self._texto_numero(producto.precio_unidad))
-        self.f_mayor.poner(self._texto_numero(producto.precio_mayor))
+        self.f_mayor.poner(self._texto_numero(
+            inventario.mayor_por_docena(producto.precio_mayor)))
         self._actualizar_estado()
         self.f_cantidad.foco()
 
@@ -492,11 +493,15 @@ class PantallaCompras(ctk.CTkFrame):
                 conocido["codigo"], conocido["nombre"], "suma")
             if costo <= 0:
                 costo = conocido["costo"]       # costo vacío: usa el actual
+            elif modo == UNIDADES and costo_escrito == round(conocido["costo"], 2):
+                costo = conocido["costo"]       # el mismo de siempre, exacto
         self._lineas.append({
             "codigo": linea_codigo, "nombre": linea_nombre,
             "categoria": self.f_categoria.obtener(),
             "cantidad": cantidad, "costo": costo,
-            "precio_unidad": unidad, "precio_mayor": mayor, "accion": accion,
+            "precio_unidad": unidad,
+            "precio_mayor": inventario.mayor_por_unidad(mayor),   # se escribió por docena
+            "accion": accion,
             "tamano_paquete": tamano if modo == PAQUETES else None})
         self._dibujar_lineas()
         self._limpiar_formulario()

@@ -5,7 +5,7 @@ from datetime import date
 import customtkinter as ctk
 
 from app import config
-from app.interfaz import clave_dueno, estilos as e
+from app.interfaz import clave_dueno, estilos as e, iconos
 from app.interfaz.componentes import _Dialogo, aviso, confirmar
 from app.servicios import (creditos, escala, integridad, pestanas, respaldos, seguridad,
                            tienda)
@@ -74,9 +74,10 @@ class VentanaPrincipal(ctk.CTk):
         alto = min(760, int((self.winfo_screenheight()
                              - escala.MARGEN_VERTICAL) / f))
         self.geometry(f"{ancho}x{alto}")
-        self.minsize(min(1280, ancho), min(680, alto))
+        self.minsize(min(1280, ancho), min(690, alto))
 
         self._botones = {}
+        self._iconos = {}              # pestaña -> (icono normal, icono elegida)
         self._barra = None
         self._pantallas = {}
         self._activa = None
@@ -95,37 +96,54 @@ class VentanaPrincipal(ctk.CTk):
 
     # ------------------------------------------------------------- encabezado
     def _crear_encabezado(self):
+        """Barra azul en dos filas: arriba el nombre de la tienda, la fecha, el
+        usuario y «Cerrar sesión»; abajo las pestañas con su icono. (En una sola
+        fila no cabían en una pantalla de 1280 de ancho.)"""
         barra = ctk.CTkFrame(self, corner_radius=0, fg_color=e.COLOR_BARRA,
                              border_width=0)
         barra.pack(fill="x")
         self._barra = barra
+        arriba = ctk.CTkFrame(barra, fg_color="transparent", corner_radius=0)
+        arriba.pack(fill="x", padx=e.MARGEN + 4, pady=(8, 0))
+        self._fila_pestanas = ctk.CTkFrame(barra, fg_color="transparent",
+                                           corner_radius=0)
+        self._fila_pestanas.pack(fill="x", padx=e.MARGEN, pady=(4, 8))
+
         self._lbl_tienda = ctk.CTkLabel(
-            barra, text=tienda.nombre(), text_color=e.COLOR_BARRA_TEXTO,
+            arriba, text=tienda.nombre(), text_color=e.COLOR_BARRA_TEXTO,
             font=ctk.CTkFont(size=e.TAM_TITULO, weight="bold"))
-        self._lbl_tienda.pack(side="left", padx=(e.MARGEN + 4, 28), pady=12)
-        for nombre, *_ in PESTANAS:
-            boton = ctk.CTkButton(
-                barra, text=nombre, width=0, height=e.ALTO_CONTROL,
-                fg_color="transparent", hover_color=e.COLOR_BARRA_HOVER,
-                text_color=e.COLOR_BARRA_TEXTO_SUAVE,
-                font=ctk.CTkFont(weight="bold"),
-                command=lambda n=nombre: self.mostrar(n))
-            self._botones[nombre] = boton
-        self._poner_botones()
-        hoy = date.today()
+        self._lbl_tienda.pack(side="left")
         ctk.CTkButton(
-            barra, text="Cerrar sesión", width=0, height=e.ALTO_CONTROL,
+            arriba, text="Cerrar sesión", width=0, height=30,
             fg_color=e.COLOR_NEUTRO, hover_color=e.COLOR_NEUTRO_HOVER,
             text_color=e.COLOR_TEXTO, font=ctk.CTkFont(weight="bold"),
+            image=iconos.icono("Cerrar sesión", e.COLOR_TEXTO), compound="left",
             command=lambda: self._cerrar(cerrar_sesion=True)
-        ).pack(side="right", padx=(0, e.MARGEN + 4))
-        ctk.CTkLabel(barra, text=f"Usuario: {seguridad.nombre_usuario()}",
+        ).pack(side="right")
+        ctk.CTkLabel(arriba, text=f"Usuario: {seguridad.nombre_usuario()}",
                      text_color=e.COLOR_BARRA_TEXTO,
                      font=ctk.CTkFont(weight="bold")
                      ).pack(side="right", padx=(0, 16))
-        ctk.CTkLabel(barra, text=f"{hoy.day} de {_MESES[hoy.month - 1]} de {hoy.year}",
+        hoy = date.today()
+        ctk.CTkLabel(arriba, text=f"{hoy.day} de {_MESES[hoy.month - 1]} de {hoy.year}",
                      text_color=e.COLOR_BARRA_TEXTO_SUAVE
                      ).pack(side="right", padx=(0, 16))
+
+        for nombre, *_ in PESTANAS:
+            # Dos colores del icono: claro sobre la barra azul y azul cuando
+            # la pestaña está elegida (fondo blanco).
+            self._iconos[nombre] = (
+                iconos.icono(nombre, e.COLOR_BARRA_TEXTO_SUAVE),
+                iconos.icono(nombre, e.COLOR_PRIMARIO))
+            boton = ctk.CTkButton(
+                self._fila_pestanas, text=nombre, width=0, height=e.ALTO_CONTROL,
+                fg_color="transparent", hover_color=e.COLOR_BARRA_HOVER,
+                text_color=e.COLOR_BARRA_TEXTO_SUAVE,
+                font=ctk.CTkFont(weight="bold"),
+                image=self._iconos[nombre][0], compound="left",
+                command=lambda n=nombre: self.mostrar(n))
+            self._botones[nombre] = boton
+        self._poner_botones()
         # línea fina bajo la barra
         ctk.CTkFrame(self, height=1, corner_radius=0,
                      fg_color=e.COLOR_BORDE).pack(fill="x")
@@ -137,7 +155,7 @@ class VentanaPrincipal(ctk.CTk):
             boton.pack_forget()
         for nombre, *_ in PESTANAS:
             if nombre not in ocultas:
-                self._botones[nombre].pack(side="left", padx=3, pady=12)
+                self._botones[nombre].pack(side="left", padx=(0, 3))
 
     def actualizar_pestanas(self):
         """Aplica lo elegido en Configuración → Pestañas (ocultar o mostrar)."""
@@ -172,7 +190,8 @@ class VentanaPrincipal(ctk.CTk):
             activa = (n == nombre)
             boton.configure(
                 fg_color="#FFFFFF" if activa else "transparent",
-                text_color=e.COLOR_PRIMARIO if activa else e.COLOR_BARRA_TEXTO_SUAVE)
+                text_color=e.COLOR_PRIMARIO if activa else e.COLOR_BARRA_TEXTO_SUAVE,
+                image=self._iconos[n][1 if activa else 0])
         # Si la pantalla sabe refrescarse (p. ej. el stock cambió), lo hace.
         refrescar = getattr(self._pantallas[nombre], "refrescar", None)
         if callable(refrescar):

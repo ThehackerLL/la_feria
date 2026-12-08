@@ -29,18 +29,18 @@ from app.utilidades.formato import entero, moneda
 from app.utilidades.validaciones import a_entero, a_numero
 
 COLUMNAS_BUSQUEDA = [
-    ("codigo", "Código", 70, "w"),
+    ("codigo", "Código", 64, "w"),
     ("nombre", "Producto", 120, "w", True),   # la que se estira
-    ("stock", "Stock", 60, "e"),
-    ("unidad", "Unidad", 70, "e"),
-    ("mayor", "Mayor", 70, "e"),
+    ("stock", "Stock", 50, "e"),
+    ("unidad", "Unidad", 62, "e"),
+    ("mayor", "Mayor doc.", 80, "e"),
 ]
 COLUMNAS_LINEAS = [
     ("n", "#", 40, "center"),
     ("codigo", "Código", 80, "w"),
     ("nombre", "Producto", 180, "w", True),   # la que se estira
-    ("tipo", "Tipo", 80, "w"),
-    ("cantidad", "Cantidad", 110, "e"),
+    ("tipo", "Tipo", 80, "center"),
+    ("cantidad", "Cantidad", 80, "e"),
     ("precio", "Precio", 90, "e"),
     ("subtotal", "Subtotal", 100, "e"),
 ]
@@ -50,13 +50,14 @@ COLUMNAS_ESPERA = [
     ("productos", "Productos", 90, "e"),
     ("subtotal", "Subtotal", 110, "e"),
 ]
-ETIQUETA_TIPO = {"unidad": "Unidad", "mayor": "Por mayor"}
+ETIQUETA_TIPO = {"unidad": "Unidad", "mayor": "Mayor"}
 MAX_BUSQUEDA = 60
 UNIDADES, DOCENAS, PAQUETES = "Unidades", "Docenas", "Paquetes"
 VENDE_EN = (UNIDADES, DOCENAS, PAQUETES)
 TAMANO_DOCENA = 12
 TAMANO_PAQUETE = "12"      # el que aparece de entrada; se puede cambiar
 FILAS_LISTA, FILAS_LISTA_CORTA = 5, 2    # filas de la lista de productos
+ANCHO_PANEL = 520                       # ancho del panel de la izquierda
 ALTO_MINIMO_LISTA_COMPLETA = 700         # por debajo, la lista se acorta
 ABREVIATURA = {DOCENAS: "doc.", PAQUETES: "paq."}
 
@@ -163,6 +164,9 @@ class _DialogoEspera(ctk.CTkToplevel):
 
 class PantallaVentas(ctk.CTkFrame):
     _precio_manual = False     # True si el usuario escribió el precio a mano
+    # (texto que se puso en Precio, precio exacto por unidad, tamaño): si al
+    # agregar el precio sigue igual, se usa el exacto (1.833333 y no 1.83).
+    _sugerido = None
     def __init__(self, padre):
         super().__init__(padre, fg_color="transparent")
         self._lineas = []          # líneas de la venta actual
@@ -170,7 +174,9 @@ class PantallaVentas(ctk.CTkFrame):
         self._cliente = None       # None = Público general
         self._espera = []          # ventas en espera (solo en memoria)
         self._envio = None         # datos del envío de esta venta (None = sin envío)
-        self._franja = FranjaIndicadores(self)     # venta, ganancia, efectivo, digital
+        # La primera tarjeta mide lo mismo que el panel de abajo, para que la
+        # columna de la izquierda quede alineada en cualquier tamaño de ventana.
+        self._franja = FranjaIndicadores(self, ancho_primera=ANCHO_PANEL)
         self._franja.pack(fill="x", pady=(0, e.ESPACIO - 4))
         self.alerta = Alerta(self)
         self.alerta.pack(fill="x")
@@ -197,7 +203,7 @@ class PantallaVentas(ctk.CTkFrame):
 
     # ---------------------------------------------------------------- buscador
     def _crear_buscador(self, cuerpo):
-        panel = ctk.CTkFrame(cuerpo, width=470, border_width=1,
+        panel = ctk.CTkFrame(cuerpo, width=ANCHO_PANEL, border_width=1,
                              border_color=e.COLOR_BORDE)
         panel.grid(row=0, column=0, sticky="ns", padx=(0, e.MARGEN))
         panel.grid_propagate(False)
@@ -226,7 +232,7 @@ class PantallaVentas(ctk.CTkFrame):
         self._lista.al_elegir(self._elegir)
 
         self._elegido = ctk.CTkLabel(panel, text="", anchor="w", justify="left",
-                                     wraplength=420,
+                                     wraplength=ANCHO_PANEL - 50,
                                      font=ctk.CTkFont(weight="bold"))
         self._elegido.grid(row=3, column=0, columnspan=2, sticky="ew",
                            padx=16, pady=(8, 2))
@@ -418,7 +424,8 @@ class PantallaVentas(ctk.CTkFrame):
         coincidencias = inventario.buscar_productos(texto)[:MAX_BUSQUEDA]
         self._lista.cargar([
             (p.id, (p.codigo, p.nombre, entero(p.stock),
-                    moneda(p.precio_unidad), moneda(p.precio_mayor)),
+                    moneda(p.precio_unidad),
+                    moneda(inventario.mayor_por_docena(p.precio_mayor))),
              "peligro" if p.stock <= 0 else ("aviso" if p.bajo_stock else ""))
             for p in coincidencias])
 
@@ -493,17 +500,19 @@ class PantallaVentas(ctk.CTkFrame):
     def _poner_precio_sugerido(self):
         if self._producto is None:
             return
-        precio = ventas.precio_sugerido(self._producto, self._tipo_actual())
-        if self._modo.get() != UNIDADES:     # el precio es por paquete/docena
-            try:
-                precio = round(precio * self._tamano(), 2)
-            except ValueError:
-                return                        # tamaño aún inválido: no se toca
-        self.f_precio.poner(f"{precio:.2f}")
+        unitario = ventas.precio_sugerido(self._producto, self._tipo_actual())
+        try:
+            tamano = self._tamano()
+        except ValueError:
+            return                            # tamaño aún inválido: no se toca
+        texto = f"{round(unitario * tamano, 2):.2f}"   # por paquete/docena
+        self.f_precio.poner(texto)
+        self._sugerido = (texto, unitario, tamano)
         self._precio_manual = False
 
     def _limpiar_formulario(self):
         self._producto = None
+        self._sugerido = None
         self.f_buscar.limpiar()
         self.f_precio.limpiar()
         self.f_cantidad.limpiar()
@@ -733,6 +742,10 @@ class PantallaVentas(ctk.CTkFrame):
                 raise ValueError("Precio: escribe el precio de esta venta.")
             # Se guarda por UNIDAD (exacto: S/ 100 la docena = 8.3333… c/u)
             precio = precio_escrito / tamano
+            if self._sugerido is not None:
+                texto, unitario, tamano_sugerido = self._sugerido
+                if (texto, tamano_sugerido) == (self.f_precio.obtener(), tamano):
+                    precio = unitario             # el sugerido, sin redondear
             libres = self._disponible()
             if cantidad > libres:
                 ya = self._en_la_venta(self._producto.id)

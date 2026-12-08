@@ -124,9 +124,12 @@ def registrar_compra(items, proveedor="", pagos=None, proveedor_id=None,
             if existente:
                 costo = costo or existente.costo      # costo vacío: asume el actual
                 # Promedio ponderado: (stock x costo + cantidad x costo nuevo) / total
+                # Con 6 decimales: una docena a S/ 100 deja 8.333333 por unidad y
+                # así la docena vuelve a costar 100.00 (con 2 decimales saldría
+                # 99.96 y la ganancia tendría céntimos que no existen).
                 costo_nuevo = round(
                     (existente.stock * existente.costo + cantidad * costo)
-                    / (existente.stock + cantidad), 2)
+                    / (existente.stock + cantidad), 6)
                 con.execute(
                     "UPDATE productos SET stock = stock + ?, costo = ?, "
                     "precio_unidad = ?, precio_mayor = ?, activo = 1 "

@@ -167,11 +167,41 @@ def _agregar_columnas(con):
                         "TEXT NOT NULL DEFAULT ''")
 
 
+DOCENA = 12
+
+
+def _precio_mayor_por_docena(con):
+    """Una sola vez: corrige los precios por mayor guardados con 2 decimales.
+
+    Antes el precio por mayor se escribía por UNIDAD y con 2 decimales: una
+    docena a S/ 22 quedaba en 1.83 y al vender la docena salía 21.96. Ahora se
+    escribe por docena; aquí la docena se redondea al décimo (21.96 -> 22.00) y
+    la unidad queda exacta (22 / 12 = 1.833333). Un precio que ya daba una
+    docena exacta (1.25 -> 15.00) no cambia.
+    """
+    con.execute("CREATE TABLE IF NOT EXISTS migraciones ("
+                "nombre TEXT PRIMARY KEY, "
+                "fecha  TEXT NOT NULL DEFAULT (datetime('now', 'localtime')))")
+    nombre = "precio_mayor_por_docena"
+    if con.execute("SELECT 1 FROM migraciones WHERE nombre = ?",
+                   (nombre,)).fetchone():
+        return
+    for fila in con.execute("SELECT id, precio_mayor FROM productos "
+                            "WHERE precio_mayor > 0").fetchall():
+        docena = round(fila["precio_mayor"] * DOCENA, 1)
+        unidad = round(docena / DOCENA, 6)
+        if abs(unidad - fila["precio_mayor"]) > 1e-9:
+            con.execute("UPDATE productos SET precio_mayor = ? WHERE id = ?",
+                        (unidad, fila["id"]))
+    con.execute("INSERT INTO migraciones (nombre) VALUES (?)", (nombre,))
+
+
 def crear_tablas():
     """Crea las tablas si todavía no existen (es seguro llamarla siempre)."""
     with transaccion() as con:
         con.executescript(TABLAS)
         _agregar_columnas(con)
+        _precio_mayor_por_docena(con)
         from app.servicios import huella      # tabla protegida de ventas
         huella.preparar(con, rellenar=True)
         from app.servicios import gastos      # gastos del negocio (no se borran)

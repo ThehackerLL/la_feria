@@ -18,7 +18,7 @@ COLUMNAS = [
     ("nombre", "Producto", 160, "w", True),   # la que se estira
     ("costo", "Costo", 85, "e"),
     ("unidad", "P. unidad", 90, "e"),
-    ("mayor", "P. mayor", 90, "e"),
+    ("mayor", "Mayor docena", 105, "e"),
     ("stock", "Stock", 60, "e"),
     ("valor", "Valor stock", 110, "e"),
 ]
@@ -38,6 +38,7 @@ class PantallaProductos(ctk.CTkFrame):
         self._crear_formulario()
         self.tabla.al_elegir(self._cargar_en_formulario)
         self._producto_id = None          # None = producto nuevo
+        self._cargado = {}                # valores exactos del producto elegido
         self.nuevo()
         self.refrescar()
 
@@ -97,7 +98,8 @@ class PantallaProductos(ctk.CTkFrame):
                 "aviso" if p.bajo_stock else "")
             filas.append((p.id, (
                 p.codigo, p.categoria, p.nombre, moneda(p.costo),
-                moneda(p.precio_unidad), moneda(p.precio_mayor),
+                moneda(p.precio_unidad),
+                moneda(inventario.mayor_por_docena(p.precio_mayor)),
                 entero(p.stock), moneda(p.valor_stock)), estado))
         seleccionado = self.tabla.seleccionado()
         self.tabla.cargar(filas)
@@ -129,7 +131,7 @@ class PantallaProductos(ctk.CTkFrame):
                            padx=16, pady=4)
         self.f_costo = Campo(panel, "Costo", ayuda="0.00")
         self.f_unidad = Campo(panel, "Precio unidad", ayuda="0.00")
-        self.f_mayor = Campo(panel, "Precio por mayor", ayuda="0.00")
+        self.f_mayor = Campo(panel, "Precio por mayor (docena)", ayuda="0.00")
         self.f_stock = Campo(panel, "Stock", ayuda="0")
         # El stock mínimo y el código los pone el programa: se ven, pero no se
         # escriben (en gris).
@@ -214,6 +216,7 @@ class PantallaProductos(ctk.CTkFrame):
     def nuevo(self):
         """Deja el formulario vacío para crear un producto."""
         self._producto_id = None
+        self._cargado = {}
         self.tabla.quitar_seleccion()
         self._titulo_form.configure(text="Nuevo producto")
         self._actualizar_categorias()
@@ -237,12 +240,30 @@ class PantallaProductos(ctk.CTkFrame):
         self.f_categoria.poner(producto.categoria)
         self.f_nombre.poner(producto.nombre)
         self._poner_codigo(producto.codigo)
-        self.f_costo.poner(self._texto_numero(producto.costo))
-        self.f_unidad.poner(self._texto_numero(producto.precio_unidad))
-        self.f_mayor.poner(self._texto_numero(producto.precio_mayor))
+        docena = inventario.mayor_por_docena(producto.precio_mayor)
+        # Se recuerda el valor exacto (8.333333) y lo que se ve (8.33): si no se
+        # toca el campo, al guardar se conserva el exacto y no se pierden céntimos.
+        self._cargado = {}
+        for campo, exacto, visto in (
+                (self.f_costo, producto.costo, producto.costo),
+                (self.f_unidad, producto.precio_unidad, producto.precio_unidad),
+                (self.f_mayor, producto.precio_mayor, docena)):
+            texto = self._texto_numero(visto)
+            campo.poner(texto)
+            self._cargado[id(campo)] = (texto, exacto)
         self.f_stock.poner(producto.stock)
         self._poner_minimo(producto.stock_minimo)
         self._boton_quitar.configure(state="normal")
+
+    def _numero(self, campo, nombre, convertir=None):
+        """El número escrito (convertido si hace falta). Si el campo sigue como
+        se cargó, devuelve el valor exacto guardado."""
+        texto = campo.obtener()
+        cargado = self._cargado.get(id(campo))
+        if cargado and texto == cargado[0]:
+            return cargado[1]
+        valor = a_numero(texto, nombre)
+        return convertir(valor) if convertir else valor
 
     def guardar(self):
         """Crea el producto, o guarda los cambios si se está editando uno."""
@@ -250,15 +271,20 @@ class PantallaProductos(ctk.CTkFrame):
             datos = dict(
                 nombre=self.f_nombre.obtener(),
                 categoria=self.f_categoria.obtener(),
-                costo=a_numero(self.f_costo.obtener(), "Costo"),
-                precio_unidad=a_numero(self.f_unidad.obtener(), "Precio unidad"),
-                precio_mayor=a_numero(self.f_mayor.obtener(), "Precio por mayor"),
+                costo=self._numero(self.f_costo, "Costo"),
+                precio_unidad=self._numero(self.f_unidad, "Precio unidad"),
+                precio_mayor=self._numero(self.f_mayor, "Precio por mayor",
+                                          inventario.mayor_por_unidad),
                 stock=a_entero(self.f_stock.obtener(), "Stock"),
                 stock_minimo=self._minimo_actual,
                 codigo=self._codigo_actual)
             if self._producto_id is None:
+                previo = inventario.buscar_por_nombre(datos["nombre"],
+                                                      incluir_inactivos=True)
                 producto = inventario.crear_producto(**datos)
-                verbo = "creado"
+                verbo = ("creado" if previo is None or previo.activo else
+                         "creado (ya existía quitado: volvió con sus ventas "
+                         "anteriores y su mismo código)")
             else:
                 producto = inventario.actualizar_producto(
                     self._producto_id, **datos)
@@ -299,17 +325,30 @@ class PantallaProductos(ctk.CTkFrame):
             self.alerta.mostrar(f"Categoría «{categoria}» quitada.", "ok")
 
     def quitar(self):
-        """Quita el producto elegido del inventario (queda oculto)."""
+        """Quita el producto elegido: lo borra si nunca se vendió ni compró; si
+        ya tiene historial, lo oculta (ver inventario.quitar_producto)."""
         if self._producto_id is None:
             return
         nombre = self.f_nombre.obtener()
-        if not confirmar(
-                self, "Quitar producto",
-                f"¿Quitar \"{nombre}\" del inventario?\n"
-                "Si lo vuelves a comprar, reaparece con su código.",
-                texto_si="Quitar", peligro=True):
+        if inventario.tiene_historial(self._producto_id):
+            texto = (f"¿Quitar \"{nombre}\" del inventario?\n\n"
+                     "Ya tiene ventas o compras, así que no se borra: se oculta "
+                     "y sus ventas anteriores se conservan. Si después creas "
+                     "un producto con el mismo nombre, vuelve a aparecer.")
+        else:
+            texto = (f"¿Borrar \"{nombre}\"?\n\n"
+                     "Nunca se vendió ni se compró, así que se borra por "
+                     "completo. Después puedes crear otro con el mismo nombre.")
+        if not confirmar(self, "Quitar producto", texto,
+                         texto_si="Quitar", peligro=True):
             return
-        inventario.desactivar_producto(self._producto_id)
+        try:
+            resultado = inventario.quitar_producto(self._producto_id)
+        except ValueError as error:
+            self.alerta.mostrar(str(error), "error")
+            return
         self.nuevo()
         self.refrescar()
-        self.alerta.mostrar(f"Producto quitado: {nombre}", "ok")
+        self.alerta.mostrar(
+            f"Producto borrado: {nombre}" if resultado == "borrado"
+            else f"Producto quitado (oculto, con su historial): {nombre}", "ok")
