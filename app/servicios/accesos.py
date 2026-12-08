@@ -5,8 +5,9 @@ Se anota TODO intento de:
 - escribir una clave del programa (pestañas con clave, ganancia,
   cambios de Configuración...),
 - usar la clave de recuperación.
-También guarda las alertas del propio programa (por ejemplo, que la base de
-datos fue devuelta a una versión anterior; ver integridad.py).
+También guarda los CAMBIOS hechos en Configuración (usuarios, claves, nombre de
+la tienda, respaldos...) y las alertas del propio programa (por ejemplo, que la
+base de datos fue devuelta a una versión anterior; ver integridad.py).
 Tanto los aciertos como los fallos (y los intentos hechos mientras el programa
 estaba bloqueado por tantos fallos).
 
@@ -27,8 +28,8 @@ from app.servicios.inventario import _usar
 
 PERIODOS = ("hoy", "7 días", "este mes", "todas")
 LIMITE = 5000
-TIPOS = ("ingreso", "dueno", "recuperacion", "sistema")
-RESULTADOS = ("acierto", "fallo", "bloqueado", "alerta")
+TIPOS = ("ingreso", "dueno", "recuperacion", "sistema", "cambio")
+RESULTADOS = ("acierto", "fallo", "bloqueado", "alerta", "cambio")
 
 # Señales: cuándo avisar.
 FALLOS_AVISO = 3                 # fallos seguidos que ya preocupan
@@ -113,6 +114,16 @@ def _desde(periodo, hoy):
     return None
 
 
+def anotar_cambio(lugar, detalle, usuario=None, ahora=None, con=None):
+    """Anota un cambio hecho en Configuración (quién, qué y cuándo).
+
+    No es un intento de clave: sale en Seguridad como «Cambio»."""
+    if usuario is None:
+        from app.servicios import seguridad
+        usuario = seguridad.nombre_usuario()
+    return registrar("cambio", lugar, usuario, "cambio", detalle, ahora, con)
+
+
 def listar(periodo="hoy", hoy=None, limite=LIMITE, con=None):
     """Los intentos del periodo, el más nuevo primero (filas sin analizar)."""
     if periodo not in PERIODOS:
@@ -168,14 +179,15 @@ def _veces(n):
 
 
 def totales(filas):
-    """{'fallos', 'aciertos', 'bloqueados', 'personas'}: lo que muestran las
+    """{'fallos', 'aciertos', 'bloqueados', 'cambios', 'personas'}: lo que muestran las
     tarjetas. «personas» son los usuarios distintos con algún fallo."""
-    fallos = [f for f in filas
-              if f["resultado"] != "acierto" and f["tipo"] != "sistema"]
+    fallos = [f for f in filas if f["resultado"] not in ("acierto", "cambio")
+              and f["tipo"] not in ("sistema", "cambio")]
     return {
         "fallos": sum(1 for f in filas if f["resultado"] == "fallo"),
         "aciertos": sum(1 for f in filas if f["resultado"] == "acierto"),
         "bloqueados": sum(1 for f in filas if f["resultado"] == "bloqueado"),
+        "cambios": sum(1 for f in filas if f["resultado"] == "cambio"),
         "personas": len({f["usuario"].lower() for f in fallos}),
     }
 
@@ -192,7 +204,7 @@ def analizar(filas):
     for f in orden:
         f["color"] = {"fallo": "aviso", "bloqueado": "peligro",
                       "alerta": "peligro"}.get(f["resultado"], "")
-        f["nota"] = ""
+        f["nota"] = f["detalle"] if f["resultado"] == "cambio" else ""
         if f["resultado"] == "alerta":
             f["nota"] = f["detalle"].split("] ", 1)[-1]
     senales = []
@@ -220,7 +232,7 @@ def analizar(filas):
     # 1) Acertó la contraseña después de varios fallos seguidos.
     rachas = {}                                  # clave -> [fallos, última hora]
     for f in orden:
-        if f["tipo"] == "sistema":
+        if f["tipo"] in ("sistema", "cambio"):
             continue
         k, hora = _clave(f), _hora(f["fecha"])
         n, ultima = rachas.get(k, (0, None))
@@ -312,7 +324,7 @@ def analizar(filas):
     # 6) Intentos fuera de horario.
     fuera = {}
     for f in orden:
-        if f["tipo"] == "sistema":
+        if f["tipo"] in ("sistema", "cambio"):
             continue
         if not HORA_ABRE <= int(f["fecha"][11:13]) < HORA_CIERRA:
             fuera.setdefault(_dia(f), []).append(f)
@@ -324,6 +336,17 @@ def analizar(filas):
                f"Hubo {len(fs)} {'intento' if len(fs) == 1 else 'intentos'} "
                f"fuera de horario el {dia[8:]}/{dia[5:7]} ({horas}).",
                fs[-1]["fecha"])
+
+    # 7) Cambios de Configuración hechos fuera de horario.
+    for f in orden:
+        if f["resultado"] == "cambio" \
+                and not HORA_ABRE <= int(f["fecha"][11:13]) < HORA_CIERRA:
+            f["color"] = "aviso"
+            avisar("aviso",
+                   f"Se cambió algo de Configuración fuera de horario el "
+                   f"{f['fecha'][8:10]}/{f['fecha'][5:7]} a las "
+                   f"{f['fecha'][11:16]}: {f['detalle']} (sesión de "
+                   f"«{f['usuario']}»).", f["fecha"])
 
     senales.sort(key=lambda s: s["fecha"], reverse=True)
     senales.sort(key=lambda s: s["nivel"] != "peligro")

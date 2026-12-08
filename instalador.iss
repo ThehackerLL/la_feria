@@ -3,7 +3,7 @@
 ; Resultado: instalador\Instalar_LaFeria.exe
 
 #define NombrePrograma "Sistema POS"
-#define Version "1.0"
+#define Version "1.1"
 #define Exe "SistemaPOS.exe"
 
 [Setup]

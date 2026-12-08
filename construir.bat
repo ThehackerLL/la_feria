@@ -16,6 +16,11 @@ echo Usando: %PY%
 %PY% -m pip install -r requirements.txt
 if errorlevel 1 goto error
 
+echo.
+echo --- Probando el programa antes de construir ---
+%PY% -m unittest discover -s pruebas -t . -q
+if errorlevel 1 goto pruebas_mal
+
 if exist build rmdir /s /q build
 if exist dist rmdir /s /q dist
 
@@ -28,13 +33,24 @@ if exist dist rmdir /s /q dist
   main.py
 if errorlevel 1 goto error
 
+if not exist "dist\SistemaPOS\SistemaPOS.exe" goto error
+
 echo.
 echo ============================================
 echo   LISTO. El programa quedo en: dist\SistemaPOS
-echo   Prueba dist\SistemaPOS\SistemaPOS.exe
+echo   1) Prueba dist\SistemaPOS\SistemaPOS.exe
+echo   2) Abre instalador.iss en Inno Setup y pulsa F9
 echo ============================================
 pause
 exit /b 0
+
+:pruebas_mal
+echo.
+echo *** LAS PRUEBAS FALLARON: no se construye nada. ***
+echo *** Puede que un archivo quedara a medio pegar o sin guardar. ***
+echo *** Copia el mensaje de arriba y mandamelo. ***
+pause
+exit /b 1
 
 :error
 echo.

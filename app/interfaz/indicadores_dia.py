@@ -90,13 +90,25 @@ class FranjaIndicadores(ctk.CTkFrame):
     def ver_ganancia(self):
         return seguridad.ganancia_visible()
 
-    def __init__(self, padre):
+    def __init__(self, padre, ancho_primera=None):
+        """ancho_primera: ancho fijo de la primera tarjeta, para que quede
+        alineada con el panel que va justo debajo. Las otras tres se reparten
+        el resto. Sin ella, las cuatro miden lo mismo."""
         super().__init__(padre, fg_color="transparent")
         self._valores, self._titulos = {}, {}
         for i, (clave, titulo) in enumerate([
                 ("vendido", "Venta del día"), ("ganancia", "Ganancia del día"),
                 ("efectivo", "Efectivo"), ("digital", "Digital")]):
-            self.grid_columnconfigure(i, weight=1, uniform="ind")
+            if i == 0 and ancho_primera:
+                # minsize va en píxeles de verdad: hay que aplicarle el
+                # tamaño del programa, que CustomTkinter sí aplica a los
+                # anchos de los paneles.
+                f = ctk.ScalingTracker.get_widget_scaling(self)
+                self.grid_columnconfigure(
+                    0, weight=0,
+                    minsize=round((ancho_primera + e.ESPACIO // 2) * f))
+            else:
+                self.grid_columnconfigure(i, weight=1, uniform="ind")
             tarjeta = ctk.CTkFrame(self, border_width=1, border_color=e.COLOR_BORDE)
             tarjeta.grid(row=0, column=i, sticky="ew",
                          padx=(0 if i == 0 else e.ESPACIO // 2,

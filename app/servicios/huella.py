@@ -205,7 +205,7 @@ def _tipo_legible(c, fila):
                       "AND producto_id = ? ORDER BY id LIMIT 1",
                       (fila["venta_id"], fila["producto_id"])).fetchone()
         tipo = d["tipo"] if d else ""
-    return {"unidad": "Unidad", "mayor": "Por mayor"}.get(tipo, "-")
+    return {"unidad": "Unidad", "mayor": "Mayor"}.get(tipo, "-")
 
 
 def listar(periodo="hoy", hoy=None, limite=LIMITE, con=None):

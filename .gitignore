@@ -15,6 +15,13 @@ datos/*.sqlite*
 # Ajustes de cada PC (carpeta de la copia extra, etc.)
 ajustes.json
 
+# Marca de integridad de la base (es de esta PC; si se sube, en otra PC
+# saldria la alerta falsa de "la base volvio a una version anterior")
+.lf_*
+
+# Carpetas que deja empezar_de_cero.py
+_antes_de_borrar_*/
+
 # Reportes de Excel y respaldos: tienen datos reales
 reportes/*
 !reportes/.gitkeep

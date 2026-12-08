@@ -1,8 +1,10 @@
-"""Huella digital → Seguridad: quién intentó entrar con contraseña y qué llama la atención.
+"""Huella digital → Seguridad: quién intentó entrar, qué se cambió y qué llama la atención.
 
-Muestra cada intento (bien o mal) de ingresar al programa, de escribir la
+Muestra cada intento (bien o mal) de ingresar al programa, de escribir una
 clave del programa (con la ventana donde lo hizo) y de usar la clave de
-recuperación. Arriba, cuatro tarjetas del periodo elegido y, debajo, las
+recuperación, y además cada CAMBIO hecho en Configuración (quién creó un
+usuario, quién le quitó la clave a una pestaña...).
+Arriba, cinco tarjetas del periodo elegido y, debajo, las
 «señales»: frases claras cuando algo parece un intento de averiguar una clave
 (muchos fallos, acertar tras fallar, probar varios lugares o usuarios, un
 usuario que no existe, intentos de madrugada).
@@ -24,7 +26,7 @@ _COLUMNAS = [
     ("nota", "Detalle", 230, "w"),
 ]
 _PASO = {"acierto": "Entró", "fallo": "Falló", "bloqueado": "Bloqueado",
-         "alerta": "ALERTA"}
+         "alerta": "ALERTA", "cambio": "Cambio"}
 _MAX_SENALES = 3
 
 
@@ -56,14 +58,17 @@ class PantallaSeguridad(ctk.CTkFrame):
         tarjetas = ctk.CTkFrame(self, fg_color="transparent")
         tarjetas.pack(fill="x", pady=(0, e.ESPACIO))
         self._t = {}
-        for i, (clave, titulo) in enumerate([
-                ("fallos", "Intentos fallidos"), ("bloqueos", "Con el programa bloqueado"),
-                ("aciertos", "Entradas correctas"), ("senales", "Señales")]):
+        _TARJETAS = [("fallos", "Intentos fallidos"),
+                     ("bloqueos", "Con el programa bloqueado"),
+                     ("aciertos", "Entradas correctas"),
+                     ("cambios", "Cambios hechos"),
+                     ("senales", "Señales")]
+        for i, (clave, titulo) in enumerate(_TARJETAS):
             tarjetas.grid_columnconfigure(i, weight=1, uniform="tarjeta")
             t = TarjetaResumen(tarjetas, titulo)
             t.grid(row=0, column=i, sticky="ew",
                    padx=(0 if i == 0 else e.ESPACIO // 2,
-                         0 if i == 3 else e.ESPACIO // 2))
+                         0 if i == len(_TARJETAS) - 1 else e.ESPACIO // 2))
             self._t[clave] = t
         self._caja = ctk.CTkFrame(self, fg_color="transparent")
         self._caja.pack(fill="x", pady=(0, e.ESPACIO))
@@ -115,12 +120,14 @@ class PantallaSeguridad(ctk.CTkFrame):
         self._t["bloqueos"].actualizar(entero(r["bloqueados"]),
                                        e.COLOR_PELIGRO if r["bloqueados"] else None)
         self._t["aciertos"].actualizar(entero(r["aciertos"]))
+        self._t["cambios"].actualizar(entero(r["cambios"]))
         graves = any(s["nivel"] == "peligro" for s in senales)
         self._t["senales"].actualizar(
             entero(len(senales)),
             (e.COLOR_PELIGRO if graves else e.COLOR_AVISO) if senales else None)
         self._dibujar_senales(senales)
-        mostrar = [f for f in filas if f["resultado"] != "acierto"] \
+        mostrar = [f for f in filas
+                   if f["resultado"] not in ("acierto", "cambio")] \
             if self._solo_fallos.get() else filas
         self.tabla.cargar([
             (f["id"], (_fecha_hora(f["fecha"]), f["usuario"], f["lugar"],

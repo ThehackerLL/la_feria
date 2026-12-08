@@ -11,6 +11,7 @@ Pestañas visibles: se pueden ocultar Crédito, Proveedores, Envíos y Clientes 
 esta PC (solo visual; pide la clave de administración).
 Usuarios y contraseñas: crear y quitar usuarios y cambiar contraseñas (casi todo
 pide la clave de administración).
+Cada cambio hecho aquí queda anotado en Huella digital → Seguridad.
 Zona oculta (Ctrl+Mayús+S y la clave de recuperación): claves de las pestañas,
 pestañas visibles, respaldos y la carpeta de los Excel.
 """
@@ -25,7 +26,8 @@ from app.interfaz import estilos as e
 from app.interfaz.clave_dueno import DialogoClaveDueno
 from app.interfaz.componentes import Alerta, Tabla, aviso, boton, confirmar
 from app.interfaz.dialogo_formulario import pedir_formulario
-from app.servicios import escala, pestanas, respaldos, seguridad, tienda
+from app.servicios import (accesos, escala, pestanas, respaldos, seguridad,
+                           tienda)
 
 _NINGUNA = "Sin clave (entra cualquiera)"
 _ADMIN = "Clave de administración"
@@ -252,6 +254,12 @@ class PantallaConfiguracion(ctk.CTkFrame):
             pestanas.poner_rol(nombre, rol)
             if seguridad.es_propia(anterior or "") and anterior != rol:
                 seguridad.borrar_clave(anterior, admin)
+                accesos.anotar_cambio(
+                    "Claves", f"Se borró la clave propia de «{nombre}»")
+            accesos.anotar_cambio(
+                "Claves de las pestañas",
+                f"«{nombre}» ahora se abre con la {seguridad.nombre_rol(rol)}"
+                if rol else f"«{nombre}» ahora no pide clave")
         except ValueError as error:
             self.alerta.mostrar(str(error), "error")
         else:
@@ -268,6 +276,8 @@ class PantallaConfiguracion(ctk.CTkFrame):
         def accion(v):
             self._iguales(v["clave"], v["repetir"])
             seguridad.poner_clave(rol, v["clave"], v["admin"])
+            accesos.anotar_cambio("Claves",
+                                  f"Se creó la clave propia de «{nombre}»")
             guardada["clave"] = v["admin"]
         pedir_formulario(
             self, f"Clave propia de {nombre}",
@@ -286,6 +296,8 @@ class PantallaConfiguracion(ctk.CTkFrame):
         def accion(v):
             self._iguales(v["clave"], v["repetir"])
             seguridad.poner_clave(rol, v["clave"], v["admin"])
+            accesos.anotar_cambio("Claves",
+                                  f"Se cambió la clave propia de «{nombre}»")
         if pedir_formulario(
                 self, f"Cambiar la clave de {nombre}",
                 [("clave", f"Clave nueva para {nombre}", True),
@@ -373,6 +385,9 @@ class PantallaConfiguracion(ctk.CTkFrame):
             self._cargar_pestanas()          # vuelve a como estaba
             return
         pestanas.poner_visible(nombre, quiere_ver)
+        accesos.anotar_cambio(
+            "Pestañas visibles",
+            f"«{nombre}» {'se muestra' if quiere_ver else 'se ocultó'} en esta PC")
         ventana = self.winfo_toplevel()
         if hasattr(ventana, "actualizar_pestanas"):
             ventana.actualizar_pestanas()
@@ -383,7 +398,11 @@ class PantallaConfiguracion(ctk.CTkFrame):
         def accion(v):
             seguridad.comprobar_clave_dueno(v["dueno"],
                                             lugar="Cambiar el nombre de la tienda")
+            antes = tienda.nombre()
             tienda.guardar_nombre(v["nombre"])
+            accesos.anotar_cambio(
+                "Datos de la tienda",
+                f"Se cambió el nombre: «{antes}» → «{tienda.nombre()}»")
         if pedir_formulario(
                 self, "Nombre de la tienda",
                 [("nombre", "Nombre de la tienda", False),
@@ -562,6 +581,8 @@ class PantallaConfiguracion(ctk.CTkFrame):
             self._iguales(v["clave"], v["repetir"])
             self._nombre_creado = seguridad.formato_nombre(v["nombre"])
             seguridad.crear_usuario(v["nombre"], v["clave"])
+            accesos.anotar_cambio("Usuarios",
+                                  f"Se creó el usuario «{self._nombre_creado}»")
         if pedir_formulario(
                 self, "Nuevo usuario",
                 [("nombre", "Nombre de la persona (ej.: Marta)", False),
@@ -580,6 +601,8 @@ class PantallaConfiguracion(ctk.CTkFrame):
         def accion(v):
             seguridad.comprobar_clave_dueno(v["dueno"], lugar="Quitar un usuario")
             seguridad.quitar_usuario(u["id"])
+            accesos.anotar_cambio("Usuarios",
+                                  f"Se quitó el usuario «{u['nombre']}»")
         if pedir_formulario(
                 self, "Quitar usuario", [("dueno", "Clave de administración", True)],
                 "Quitar", accion, peligro=True,
@@ -597,6 +620,9 @@ class PantallaConfiguracion(ctk.CTkFrame):
                 v["dueno"], lugar="Cambiar la contraseña de un usuario")
             self._iguales(v["clave"], v["repetir"])
             seguridad.poner_clave_usuario(u["id"], v["clave"])
+            accesos.anotar_cambio(
+                "Usuarios",
+                f"Se le puso contraseña nueva a «{u['nombre']}»")
         if pedir_formulario(
                 self, "Contraseña nueva",
                 [("clave", f"Contraseña nueva para {u['nombre']}", True),
@@ -611,6 +637,9 @@ class PantallaConfiguracion(ctk.CTkFrame):
             self._iguales(v["clave"], v["repetir"])
             seguridad.cambiar_clave_usuario(seguridad.nombre_usuario(),
                                             v["actual"], v["clave"])
+            accesos.anotar_cambio(
+                "Usuarios",
+                f"«{seguridad.nombre_usuario()}» cambió su contraseña")
         if pedir_formulario(
                 self, "Cambiar mi contraseña",
                 [("actual", "Contraseña actual", True),
@@ -629,6 +658,8 @@ class PantallaConfiguracion(ctk.CTkFrame):
             self._iguales(v["clave"], v["repetir"])
             recuperacion.append(seguridad.restablecer_clave_dueno(
                 v["recuperacion"], v["clave"]))
+            accesos.anotar_cambio("Claves", "Se cambió la clave de "
+                                            "administración")
         if pedir_formulario(
                 self, "Cambiar clave de administración",
                 [("recuperacion", "Clave de recuperación", True),
@@ -655,6 +686,8 @@ class PantallaConfiguracion(ctk.CTkFrame):
 
         def accion(clave, lugar=""):
             nueva.append(seguridad.nueva_clave_recuperacion(clave))
+            accesos.anotar_cambio("Claves", "Se sacó una clave de recuperación "
+                                            "nueva (la anterior ya no sirve)")
         dialogo = DialogoClaveDueno(
             self, titulo="Nueva clave de recuperación",
             texto="Escribe la clave de administración.",
@@ -674,6 +707,9 @@ class PantallaConfiguracion(ctk.CTkFrame):
         def accion(v):
             self._iguales(v["clave"], v["repetir"])
             seguridad.poner_clave_stock(v["clave"], v["admin"])
+            accesos.anotar_cambio(
+                "Claves", ("Se cambió la clave de stock" if creada
+                           else "Se creó la clave de stock"))
         creada = seguridad.clave_stock_creada()
         if pedir_formulario(
                 self, "Cambiar la clave de stock" if creada
@@ -752,6 +788,7 @@ class PantallaConfiguracion(ctk.CTkFrame):
     def _respaldar_ahora(self):
         try:
             resultado = respaldos.crear(respaldos.MANUAL)
+            accesos.anotar_cambio("Respaldos", "Se hizo un respaldo a mano")
         except (ValueError, OSError) as error:
             self.alerta.mostrar(str(error), "error")
             return
@@ -775,6 +812,8 @@ class PantallaConfiguracion(ctk.CTkFrame):
             return
         try:
             respaldos.poner_carpeta_extra(carpeta)
+            accesos.anotar_cambio("Respaldos",
+                                  "Se eligió una carpeta para la copia extra")
         except OSError as error:
             self.alerta.mostrar(f"No se pudo guardar la carpeta: {error}", "error")
             return
@@ -784,6 +823,8 @@ class PantallaConfiguracion(ctk.CTkFrame):
 
     def _quitar_extra_accion(self):
         respaldos.poner_carpeta_extra(None)
+        accesos.anotar_cambio("Respaldos",
+                              "Se quitó la carpeta de la copia extra")
         self.refrescar()
         self.alerta.mostrar("Ya no se hace copia extra. Los respaldos ya "
                             "copiados no se borran.", "ok")
@@ -796,6 +837,8 @@ class PantallaConfiguracion(ctk.CTkFrame):
             return
         try:
             respaldos.poner_carpeta_excel(carpeta)
+            accesos.anotar_cambio("Carpeta de los Excel",
+                                  "Se eligió otra carpeta para los Excel")
         except OSError as error:
             self.alerta.mostrar(f"No se pudo guardar la carpeta: {error}", "error")
             return
@@ -805,6 +848,8 @@ class PantallaConfiguracion(ctk.CTkFrame):
 
     def _quitar_excel_accion(self):
         respaldos.poner_carpeta_excel(None)
+        accesos.anotar_cambio("Carpeta de los Excel",
+                              "Se quitó la carpeta elegida para los Excel")
         self.refrescar()
         self.alerta.mostrar("Los Excel volverán a guardarse en la carpeta "
                             "«reportes» de esta PC. Los que ya estaban en la otra "
