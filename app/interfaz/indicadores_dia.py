@@ -8,13 +8,16 @@ Efectivo ofrece «Abrir caja». La ganancia sale oculta; «Mostrar» pide la cla
 import customtkinter as ctk
 
 from app.interfaz import estilos as e
-from app.interfaz import clave_dueno
+from app.interfaz import clave_dueno, iconos
 from app.interfaz.componentes import Campo, boton
 from app.servicios import caja, seguridad
 from app.utilidades.formato import moneda
 from app.utilidades.validaciones import a_numero
 
 OCULTO = "S/ ••••"
+
+# Todas las tarjetas con el mismo color: cuadrito celeste e icono azul.
+FONDO_ICONO, COLOR_ICONO = e.COLOR_PRIMARIO_SUAVE, e.COLOR_PRIMARIO
 
 
 class _DialogoAbrirCaja(ctk.CTkToplevel):
@@ -109,20 +112,36 @@ class FranjaIndicadores(ctk.CTkFrame):
                     minsize=round((ancho_primera + e.ESPACIO // 2) * f))
             else:
                 self.grid_columnconfigure(i, weight=1, uniform="ind")
-            tarjeta = ctk.CTkFrame(self, border_width=1, border_color=e.COLOR_BORDE)
+            tarjeta = ctk.CTkFrame(self, border_width=1, border_color=e.COLOR_BORDE,
+                                   corner_radius=8)
             tarjeta.grid(row=0, column=i, sticky="ew",
                          padx=(0 if i == 0 else e.ESPACIO // 2,
                                0 if i == 3 else e.ESPACIO // 2))
+            # Cuadrito redondeado de color con el icono de la tarjeta.
+            imagen = iconos.icono(titulo, COLOR_ICONO, tamano=20)
+            if imagen is not None:
+                insignia = ctk.CTkFrame(tarjeta, width=34, height=34,
+                                        corner_radius=8, fg_color=FONDO_ICONO)
+                insignia.pack(side="left", padx=(12, 0), pady=4)
+                insignia.pack_propagate(False)
+                ctk.CTkLabel(insignia, text="", image=imagen).pack(expand=True)
+            textos = ctk.CTkFrame(tarjeta, fg_color="transparent")
+            # Margen a la derecha: así no tapa el borde redondeado de la tarjeta.
+            textos.pack(side="left", fill="x", expand=True, padx=(0, 4), pady=1)
             self._titulos[clave] = ctk.CTkLabel(
-                tarjeta, text=titulo, anchor="w", text_color=e.COLOR_TEXTO_SUAVE,
+                textos, text=titulo, anchor="w", text_color=e.COLOR_TEXTO_SUAVE,
                 font=ctk.CTkFont(size=e.TAM_PEQUENO))
-            self._titulos[clave].pack(fill="x", padx=14, pady=(4, 0))
+            self._titulos[clave].pack(fill="x", padx=12, pady=(4, 0))
             self._valores[clave] = ctk.CTkLabel(
-                tarjeta, text="", anchor="w",
+                textos, text="", anchor="w",
                 font=ctk.CTkFont(size=e.TAM_SUBTITULO + 2, weight="bold"))
-            self._valores[clave].pack(fill="x", padx=14, pady=(0, 4))
+            self._valores[clave].pack(fill="x", padx=12, pady=(0, 4))
             if clave == "ganancia":
                 self._b_ojo = self._boton_chico(tarjeta, "Mostrar", self._alternar)
+                # Si la tarjeta queda angosta (ventana chica), el botón muestra
+                # solo el ojo para no taparse con «Ganancia del día».
+                self._compacto = False
+                tarjeta.bind("<Configure>", self._ajustar_ojo, add="+")
             if clave == "efectivo":
                 self._b_abrir = self._boton_chico(tarjeta, "Abrir caja", self._abrir,
                                                   principal=True)
@@ -137,6 +156,8 @@ class FranjaIndicadores(ctk.CTkFrame):
             fg_color=e.COLOR_PRIMARIO if principal else e.COLOR_NEUTRO,
             hover_color=e.COLOR_PRIMARIO_HOVER if principal else e.COLOR_NEUTRO_HOVER,
             text_color="#FFFFFF" if principal else e.COLOR_TEXTO)
+        iconos.por_texto(b, texto, "#FFFFFF" if principal else e.COLOR_TEXTO,
+                         tamano=14)
         b.place(relx=1.0, x=-10, rely=0.5, anchor="e")
         return b
 
@@ -149,16 +170,34 @@ class FranjaIndicadores(ctk.CTkFrame):
         self.wait_window(dialogo)
         self.refrescar()
 
+    ANCHO_MINIMO_OJO = 265      # por debajo de esto, el botón queda solo con el ojo
+
+    def _ajustar_ojo(self, evento):
+        escala = ctk.ScalingTracker.get_widget_scaling(self)
+        compacto = evento.width / escala < self.ANCHO_MINIMO_OJO
+        if compacto != self._compacto:
+            self._compacto = compacto
+            self._poner_texto_ojo()
+
+    def _poner_texto_ojo(self):
+        if getattr(self, "_compacto", False):
+            self._b_ojo.configure(text="", width=30)
+        else:
+            self._b_ojo.configure(text="Ocultar" if self.ver_ganancia else "Mostrar",
+                                  width=64)
+
     def refrescar(self):
         """Vuelve a leer los números (se llama después de cada venta)."""
         i = caja.indicadores_dia()
         self._valores["vendido"].configure(text=moneda(i["vendido"]))
         self._valores["ganancia"].configure(
             text=moneda(i["ganancia"]) if self.ver_ganancia else OCULTO)
-        self._b_ojo.configure(text="Ocultar" if self.ver_ganancia else "Mostrar")
+        self._poner_texto_ojo()
         self._valores["digital"].configure(text=moneda(i["digital"]))
         if i["estado"] is None:                        # caja sin abrir
-            self._titulos["efectivo"].configure(text="Efectivo (caja sin abrir)")
+            # El botón «Abrir caja» ya dice que está sin abrir (y así el título
+            # no queda debajo del botón en pantallas chicas).
+            self._titulos["efectivo"].configure(text="Efectivo")
             self._valores["efectivo"].configure(text="—", text_color=e.COLOR_TEXTO_SUAVE)
             self._b_abrir.place(relx=1.0, x=-10, rely=0.5, anchor="e")
         else:

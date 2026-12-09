@@ -9,7 +9,7 @@ realizadas» (qué productos se le han comprado).
 """
 import customtkinter as ctk
 
-from app.interfaz import estilos as e
+from app.interfaz import estilos as e, iconos
 from app.interfaz.componentes import (Alerta, Campo, Tabla, TarjetaResumen,
                                       aviso, boton, confirmar)
 from app.interfaz.dialogo_credito import fecha_corta
@@ -326,6 +326,7 @@ class PantallaProveedores(ctk.CTkFrame):
                 hover_color=(e.COLOR_PRIMARIO_HOVER if activo
                              else e.COLOR_NEUTRO_HOVER),
                 text_color="#FFFFFF" if activo else e.COLOR_TEXTO)
+            iconos.marcar(b, nombre, "#FFFFFF" if activo else e.COLOR_TEXTO)
 
     # --------------------------------------------------- vista: compras hechas
     def _dibujar_compras(self, historial):

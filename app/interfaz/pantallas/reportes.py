@@ -11,7 +11,7 @@ from datetime import date
 
 import customtkinter as ctk
 
-from app.interfaz import clave_dueno, estilos as e
+from app.interfaz import clave_dueno, estilos as e, iconos
 from app.interfaz.componentes import Alerta, Tabla, TarjetaResumen, boton, confirmar
 from app.interfaz.dialogo_credito import fecha_corta
 from app.servicios import excel, reportes, respaldos, seguridad
@@ -94,6 +94,7 @@ class PantallaReportes(ctk.CTkFrame):
             fg_color=e.COLOR_NEUTRO, hover_color=e.COLOR_NEUTRO_HOVER,
             text_color=e.COLOR_TEXTO, font=ctk.CTkFont(weight="bold"),
             command=self._alternar_ganancia)
+        iconos.marcar(self._b_ojo, "Ver", e.COLOR_TEXTO)
         self._b_ojo.pack(side="right")
         boton(fila, "Exportar a Excel", self._exportar, "ok", ancho=150
               ).pack(side="right", padx=(0, 8))

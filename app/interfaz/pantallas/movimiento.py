@@ -10,7 +10,7 @@ from datetime import date
 
 import customtkinter as ctk
 
-from app.interfaz import estilos as e
+from app.interfaz import estilos as e, iconos
 from app.interfaz.componentes import Tabla
 from app.servicios import reportes
 from app.utilidades.formato import entero, moneda
@@ -65,6 +65,7 @@ class PantallaMovimiento(ctk.CTkFrame):
             fg_color=e.COLOR_NEUTRO, hover_color=e.COLOR_NEUTRO_HOVER,
             text_color=e.COLOR_TEXTO, font=ctk.CTkFont(weight="bold"),
             command=self._alternar_costos)
+        iconos.marcar(self._b_ojo, "Ver", e.COLOR_TEXTO)
         self._b_ojo.pack(side="right")
         self._solo_ultimos = ctk.CTkCheckBox(fila, text="Los últimos",
                                              command=self.refrescar)

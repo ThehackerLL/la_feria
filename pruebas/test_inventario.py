@@ -70,6 +70,40 @@ class PruebasQuitar(unittest.TestCase):
             inventario.actualizar_producto(
                 arreglado.id, "Gorra", "Casacas", 55, 95, 80, 18, 12)
 
+    def test_cada_producto_recuerda_como_se_escribe_su_precio_por_mayor(self):
+        polo = self.crear(nombre="Polo", precio_mayor=15,
+                          mayor_por=inventario.POR_UNIDAD)
+        media = self.crear(nombre="Media", precio_mayor=inventario.mayor_por_unidad(22))
+        self.assertEqual(polo.mayor_por, "unidad")
+        self.assertEqual(media.mayor_por, "docena")            # el de siempre
+        self.assertEqual(inventario.mayor_para_mostrar(polo.precio_mayor, "unidad"), 15)
+        self.assertEqual(inventario.mayor_para_mostrar(media.precio_mayor, "docena"), 22)
+        self.assertEqual(inventario.mayor_escrito_a_unidad(22, "docena"), 1.833333)
+        self.assertEqual(inventario.mayor_escrito_a_unidad(15, "unidad"), 15)
+        # Editar sin decir el modo no lo cambia; diciéndolo, sí.
+        p = inventario.actualizar_producto(polo.id, "Polo", "Polos", 9, 20, 15, 10, 12)
+        self.assertEqual(p.mayor_por, "unidad")
+        p = inventario.actualizar_producto(polo.id, "Polo", "Polos", 9, 20, 15, 10, 12,
+                                           mayor_por="docena")
+        self.assertEqual(p.mayor_por, "docena")
+        with self.assertRaises(ValueError):
+            self.crear(nombre="Otro", mayor_por="caja")
+
+    def test_una_compra_guarda_como_se_escribio_el_precio_por_mayor(self):
+        from app.servicios import compras
+        item = {"nombre": "Polo nuevo", "categoria": "Polos", "cantidad": 6,
+                "costo": 9, "precio_unidad": 20, "precio_mayor": 15,
+                "mayor_por": "unidad"}
+        compras.registrar_compra([item], pagos=[{"forma_pago": "Efectivo",
+                                                 "monto": 54}])
+        p = inventario.buscar_por_nombre("Polo nuevo")
+        self.assertEqual((p.precio_mayor, p.mayor_por), (15, "unidad"))
+        item.update(precio_mayor=inventario.mayor_por_unidad(168), mayor_por="docena")
+        compras.registrar_compra([item], pagos=[{"forma_pago": "Efectivo",
+                                                 "monto": 54}])
+        p = inventario.buscar_por_nombre("Polo nuevo")
+        self.assertEqual((p.precio_mayor, p.mayor_por), (14.0, "docena"))
+
     def test_quitar_uno_que_no_existe(self):
         with self.assertRaises(ValueError):
             inventario.quitar_producto(9999)

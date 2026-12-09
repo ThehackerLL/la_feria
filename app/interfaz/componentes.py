@@ -7,7 +7,7 @@ from tkinter import ttk
 
 import customtkinter as ctk
 
-from app.interfaz import estilos as e
+from app.interfaz import estilos as e, iconos
 from app.servicios import escala as tamano
 
 # ------------------------------------------------------------------ botones
@@ -22,10 +22,13 @@ _TIPOS_BOTON = {
 def boton(padre, texto, comando=None, tipo="principal", ancho=120):
     """Botón estándar. tipo: principal, ok, peligro o secundario."""
     fondo, hover, texto_color = _TIPOS_BOTON[tipo]
-    return ctk.CTkButton(padre, text=texto, command=comando, width=ancho,
-                         height=e.ALTO_CONTROL, fg_color=fondo,
-                         hover_color=hover, text_color=texto_color,
-                         font=ctk.CTkFont(weight="bold"))
+    b = ctk.CTkButton(padre, text=texto, command=comando, width=ancho,
+                      height=e.ALTO_CONTROL, fg_color=fondo,
+                      hover_color=hover, text_color=texto_color,
+                      font=ctk.CTkFont(weight="bold"))
+    # Icono a la izquierda según lo que dice el botón (ver iconos.ACCIONES),
+    # del mismo color que su texto.
+    return iconos.por_texto(b, texto, texto_color)
 
 
 # ------------------------------------------------------------------ campos
@@ -95,18 +98,31 @@ class CampoLista(ctk.CTkFrame):
 
 # ---------------------------------------------------------------- tarjetas
 class TarjetaResumen(ctk.CTkFrame):
-    """Cifra grande con su título, para los resúmenes de arriba."""
+    """Cifra grande con su título, para los resúmenes de arriba.
 
-    def __init__(self, padre, titulo, valor="0"):
+    A la izquierda lleva su icono en un cuadrito celeste (el icono se busca por
+    el título en interfaz/iconos.py; `icono` permite elegir otro)."""
+
+    def __init__(self, padre, titulo, valor="0", icono=None):
         super().__init__(padre, border_width=1, border_color=e.COLOR_BORDE)
-        ctk.CTkLabel(self, text=titulo, anchor="w",
+        imagen = iconos.icono(icono or titulo, e.COLOR_PRIMARIO, tamano=20)
+        if imagen is not None:
+            insignia = ctk.CTkFrame(self, width=40, height=40, corner_radius=8,
+                                    fg_color=e.COLOR_PRIMARIO_SUAVE)
+            insignia.pack(side="left", padx=(12, 0), pady=10)
+            insignia.pack_propagate(False)
+            ctk.CTkLabel(insignia, text="", image=imagen).pack(expand=True)
+        textos = ctk.CTkFrame(self, fg_color="transparent")
+        # Margen a la derecha: así no tapa el borde redondeado de la tarjeta.
+        textos.pack(side="left", fill="x", expand=True, padx=(0, 4), pady=3)
+        ctk.CTkLabel(textos, text=titulo, anchor="w",
                      text_color=e.COLOR_TEXTO_SUAVE,
                      font=ctk.CTkFont(size=e.TAM_PEQUENO)
-                     ).pack(fill="x", padx=14, pady=(10, 0))
-        self._valor = ctk.CTkLabel(self, text=valor, anchor="w",
+                     ).pack(fill="x", padx=12, pady=(7, 0))
+        self._valor = ctk.CTkLabel(textos, text=valor, anchor="w",
                                    font=ctk.CTkFont(size=e.TAM_CIFRA,
                                                     weight="bold"))
-        self._valor.pack(fill="x", padx=14, pady=(0, 10))
+        self._valor.pack(fill="x", padx=12, pady=(0, 7))
 
     def actualizar(self, valor, color=None):
         self._valor.configure(text=valor, text_color=color or e.COLOR_TEXTO)

@@ -159,6 +159,11 @@ def _agregar_columnas(con):
         if "vendedor" not in columnas:
             con.execute(f"ALTER TABLE {tabla} ADD COLUMN vendedor "
                         "TEXT NOT NULL DEFAULT ''")
+    # productos: el precio por mayor se escribe por «unidad» o por «docena»
+    columnas = {f["name"] for f in con.execute("PRAGMA table_info(productos)")}
+    if "mayor_por" not in columnas:
+        con.execute("ALTER TABLE productos ADD COLUMN mayor_por "
+                    "TEXT NOT NULL DEFAULT 'docena'")
     # clientes: DNI y dirección (opcionales)
     columnas = {fila["name"] for fila in con.execute("PRAGMA table_info(clientes)")}
     for nombre in ("dni", "direccion"):

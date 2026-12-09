@@ -12,7 +12,7 @@ entrar con contraseña y las señales de sospecha; ver huella_seguridad.py).
 """
 import customtkinter as ctk
 
-from app.interfaz import estilos as e
+from app.interfaz import estilos as e, iconos
 from app.interfaz.componentes import Tabla, TarjetaResumen
 from app.interfaz.pantallas.huella_seguridad import PantallaSeguridad
 from app.servicios import accesos, huella
@@ -125,6 +125,7 @@ class PantallaHuella(ctk.CTkFrame):
                 hover, letra = fondo, "#FFFFFF"
             else:
                 fondo, hover, letra = e.COLOR_NEUTRO, e.COLOR_NEUTRO_HOVER, e.COLOR_TEXTO
+            iconos.marcar(b, "Ventas hechas" if nombre == "Ventas" else nombre, letra)
             b.configure(text=texto, fg_color=fondo, hover_color=hover,
                         text_color=letra)
 

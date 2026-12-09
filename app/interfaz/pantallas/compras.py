@@ -68,6 +68,11 @@ class PantallaCompras(ctk.CTkFrame):
         self._izquierda = ctk.CTkScrollableFrame(
             cuerpo, fg_color="transparent", width=self._ancho)
         self._izquierda.grid(row=0, column=0, sticky="ns", padx=(0, e.MARGEN))
+        # La barra solo aparece si de verdad hace falta (por ejemplo mientras
+        # se ven las sugerencias de productos); si todo entra, no se ve.
+        for parte in (self._izquierda, self._izquierda._parent_canvas):
+            parte.bind("<Configure>", lambda _ev: self._barra_si_hace_falta(),
+                       add="+")
         izquierda = self._izquierda
         self._crear_proveedores(izquierda)
         self._crear_formulario(izquierda)
@@ -75,6 +80,21 @@ class PantallaCompras(ctk.CTkFrame):
         self._limpiar_formulario()
         self._dibujar_lineas()
         self.bind("<Configure>", self._ajustar_ancho)
+
+    def _barra_si_hace_falta(self):
+        """Muestra la barra de la columna izquierda solo si el contenido no
+        entra; si entra, la quita y vuelve arriba."""
+        try:
+            barra = self._izquierda._scrollbar
+            lienzo = self._izquierda._parent_canvas
+        except AttributeError:
+            return
+        if self._izquierda.winfo_reqheight() <= lienzo.winfo_height():
+            if barra.winfo_ismapped():
+                barra.grid_remove()
+            lienzo.yview_moveto(0)
+        elif not barra.winfo_ismapped():
+            barra.grid()
 
     def _ajustar_ancho(self, _evento=None):
         """La columna izquierda crece con la ventana (sin pasar de su tope) y
@@ -94,7 +114,7 @@ class PantallaCompras(ctk.CTkFrame):
         panel.pack(fill="x")
 
         cabecera = ctk.CTkFrame(panel, fg_color="transparent")
-        cabecera.pack(fill="x", padx=16, pady=(14, 4))
+        cabecera.pack(fill="x", padx=16, pady=(10, 2))
         ctk.CTkLabel(cabecera, text="Añadir proveedor", anchor="w",
                      font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")
                      ).pack(side="left")
@@ -103,11 +123,16 @@ class PantallaCompras(ctk.CTkFrame):
 
         self.f_buscar = Campo(panel, "Buscar por nombre, teléfono o rubro",
                               ayuda="Escribe para filtrar")
-        self.f_buscar.pack(fill="x", padx=16, pady=4)
+        self.f_buscar.pack(fill="x", padx=16, pady=2)
         self.f_buscar.al_escribir(self._buscar_proveedores)
 
         self._lista = Tabla(panel, COLUMNAS_PROVEEDORES, alto=4)
-        self._lista.pack(fill="x", padx=16, pady=4)
+        # La barra de la tabla pide 200 px de alto: se acorta para que la tabla
+        # mida solo sus 4 filas (igual que en Ventas) y todo entre en pantalla.
+        for hijo in self._lista.winfo_children():
+            if isinstance(hijo, ctk.CTkScrollbar):
+                hijo.configure(height=60)
+        self._lista.pack(fill="x", padx=16, pady=2)
         self._lista.al_doble_clic(lambda _id: self._aceptar_proveedor())
 
         botones = ctk.CTkFrame(panel, fg_color="transparent")
@@ -122,7 +147,7 @@ class PantallaCompras(ctk.CTkFrame):
         self._lbl_proveedor = ctk.CTkLabel(
             panel, text="", anchor="w", justify="left", wraplength=self._ancho - 60,
             font=ctk.CTkFont(weight="bold"))
-        self._lbl_proveedor.pack(fill="x", padx=16, pady=(4, 14))
+        self._lbl_proveedor.pack(fill="x", padx=16, pady=(2, 10))
         self._buscar_proveedores()
         self._mostrar_proveedor()
 
@@ -130,28 +155,28 @@ class PantallaCompras(ctk.CTkFrame):
     def _crear_formulario(self, cuerpo):
         panel = ctk.CTkFrame(cuerpo, width=self._ancho, border_width=1,
                              border_color=e.COLOR_BORDE)
-        panel.pack(fill="x", pady=(e.ESPACIO, 0))
+        panel.pack(fill="x", pady=(8, 0))
         panel.grid_columnconfigure((0, 1), weight=1, uniform="col")
 
         ctk.CTkLabel(panel, text="Agregar producto", anchor="w",
                      font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")
                      ).grid(row=0, column=0, columnspan=2, sticky="ew",
-                            padx=16, pady=(14, 6))
+                            padx=16, pady=(10, 2))
 
         self.f_nombre = Campo(panel, "Producto", ayuda="Escribe para buscar")
         self.f_nombre.grid(row=1, column=0, columnspan=2, sticky="ew",
-                           padx=16, pady=4)
+                           padx=16, pady=2)
         self.f_codigo = Campo(panel, "Código", ayuda="Opcional")
         self.f_categoria = CampoLista(panel, "Categoría")
-        self.f_codigo.grid(row=2, column=0, sticky="ew", padx=(16, 6), pady=4)
+        self.f_codigo.grid(row=2, column=0, sticky="ew", padx=(16, 6), pady=2)
         self.f_categoria.grid(row=2, column=1, sticky="ew", padx=(6, 16),
-                              pady=4)
+                              pady=2)
 
         # Coincidencias del inventario (solo se ven cuando hay)
         self._sugerencias = Tabla(panel, COLUMNAS_SUGERENCIAS,
                                   alto=MAX_SUGERENCIAS)
         self._sugerencias.grid(row=3, column=0, columnspan=2, sticky="ew",
-                               padx=16, pady=4)
+                               padx=16, pady=2)
         self._sugerencias.grid_remove()
         self._sugerencias.al_elegir(self._elegir_sugerencia)
 
@@ -163,7 +188,7 @@ class PantallaCompras(ctk.CTkFrame):
 
         # Cómo llegó la mercadería: unidades, paquetes o docenas
         marco_modo = ctk.CTkFrame(panel, fg_color="transparent")
-        marco_modo.grid(row=5, column=0, sticky="ew", padx=(16, 6), pady=4)
+        marco_modo.grid(row=5, column=0, sticky="ew", padx=(16, 6), pady=2)
         ctk.CTkLabel(marco_modo, text="Llegó en", anchor="w",
                      text_color=e.COLOR_TEXTO_SUAVE,
                      font=ctk.CTkFont(size=e.TAM_PEQUENO)).pack(fill="x")
@@ -175,17 +200,20 @@ class PantallaCompras(ctk.CTkFrame):
         self._modo.set(UNIDADES)
         self._modo.pack(fill="x", pady=(2, 0))
         self.f_tamano = Campo(panel, "Unidades por paquete", ayuda="12")
-        self.f_tamano.grid(row=5, column=1, sticky="ew", padx=(6, 16), pady=4)
+        self.f_tamano.grid(row=5, column=1, sticky="ew", padx=(6, 16), pady=2)
         self.f_tamano.grid_remove()              # solo se ve con «Paquetes»
 
         self.f_cantidad = Campo(panel, "Cantidad que llegó", ayuda="0")
         self.f_costo = Campo(panel, "Costo por unidad", ayuda="0.00")
         self.f_unidad = Campo(panel, "Precio unidad", ayuda="0.00")
-        self.f_mayor = Campo(panel, "Precio por mayor (docena)", ayuda="0.00")
+        # Precio por mayor: se escribe igual que llegó la mercadería (por
+        # unidad, por docena o por paquete, según «Llegó en»).
+        self.f_mayor = Campo(panel, "Precio por mayor por unidad", ayuda="0.00")
+        self._mayor_exacto = self._mayor_texto = None   # el del producto elegido
         pares = [(self.f_cantidad, self.f_costo), (self.f_unidad, self.f_mayor)]
         for fila, (izq, der) in enumerate(pares, start=6):
-            izq.grid(row=fila, column=0, sticky="ew", padx=(16, 6), pady=4)
-            der.grid(row=fila, column=1, sticky="ew", padx=(6, 16), pady=4)
+            izq.grid(row=fila, column=0, sticky="new", padx=(16, 6), pady=2)
+            der.grid(row=fila, column=1, sticky="new", padx=(6, 16), pady=2)
 
         # Resumen de la conversión (solo con paquetes o docenas)
         self._conversion = ctk.CTkLabel(
@@ -205,7 +233,7 @@ class PantallaCompras(ctk.CTkFrame):
 
         botones = ctk.CTkFrame(panel, fg_color="transparent")
         botones.grid(row=9, column=0, columnspan=2, sticky="ew", padx=16,
-                     pady=(12, 16))
+                     pady=(8, 10))
         boton(botones, "Agregar a la compra", self._agregar, "principal",
               ancho=190).pack(side="left")
         boton(botones, "Limpiar", self._limpiar_formulario, "secundario",
@@ -218,6 +246,8 @@ class PantallaCompras(ctk.CTkFrame):
             campo.limpiar()
         self._sugerencias.grid_remove()
         self._estado.configure(text="")
+        self._estado.grid_remove()
+        self._mayor_exacto = self._mayor_texto = None
         self._tamano_de = None
         if self._modo.get() == PAQUETES:        # cada producto trae el suyo
             self.f_tamano.poner(TAMANO_PAQUETE)
@@ -242,10 +272,13 @@ class PantallaCompras(ctk.CTkFrame):
         if modo == UNIDADES:
             self._poner_etiqueta(self.f_cantidad, "Cantidad que llegó")
             self._poner_etiqueta(self.f_costo, "Costo por unidad")
+            self._poner_etiqueta(self.f_mayor, "Precio por mayor por unidad")
         else:
             nombre = self._nombre_envase()
             self._poner_etiqueta(self.f_cantidad, f"Cantidad de {nombre}")
             self._poner_etiqueta(self.f_costo, f"Costo por {self._nombre_envase(1)}")
+            self._poner_etiqueta(self.f_mayor,
+                                 f"Precio por mayor por {self._nombre_envase(1)}")
         if modo == PAQUETES:
             if not self.f_tamano.obtener():
                 self.f_tamano.poner(TAMANO_PAQUETE)
@@ -253,7 +286,23 @@ class PantallaCompras(ctk.CTkFrame):
             self.f_tamano.grid()
         else:
             self.f_tamano.grid_remove()
+        self._mostrar_mayor()
         self._actualizar_conversion()
+
+    def _mostrar_mayor(self, forzar=False):
+        """Si hay un producto elegido y su precio por mayor no se tocó, lo
+        escribe como corresponde a «Llegó en» (por unidad, docena o paquete)."""
+        if self._mayor_exacto is None:
+            return
+        if not forzar and self.f_mayor.obtener() != (self._mayor_texto or ""):
+            return                               # el usuario escribió otro precio
+        try:
+            tamano = self._tamano()
+        except ValueError:
+            return
+        self._mayor_texto = (self._texto_numero(self._mayor_exacto * tamano)
+                             if self._mayor_exacto else "")
+        self.f_mayor.poner(self._mayor_texto)
 
     def _paquete_guardado(self):
         """Unidades por paquete que ya se anotaron del producto escrito, o None."""
@@ -360,6 +409,13 @@ class PantallaCompras(ctk.CTkFrame):
         else:
             self._sugerencias.grid_remove()
 
+    def _mostrar_estado(self):
+        """El aviso «Ya existe… / Producto nuevo» solo ocupa lugar si dice algo."""
+        if self._estado.cget("text"):
+            self._estado.grid()
+        else:
+            self._estado.grid_remove()
+
     def _elegir_sugerencia(self, id_):
         """Rellena el formulario con el producto elegido de la lista."""
         producto = inventario.obtener_producto(int(id_))
@@ -372,8 +428,8 @@ class PantallaCompras(ctk.CTkFrame):
         if self._modo.get() == UNIDADES:      # con paquetes, el costo es por paquete
             self.f_costo.poner(self._texto_numero(producto.costo))
         self.f_unidad.poner(self._texto_numero(producto.precio_unidad))
-        self.f_mayor.poner(self._texto_numero(
-            inventario.mayor_por_docena(producto.precio_mayor)))
+        self._mayor_exacto = producto.precio_mayor
+        self._mostrar_mayor(forzar=True)
         self._actualizar_estado()
         self.f_cantidad.foco()
 
@@ -471,7 +527,11 @@ class PantallaCompras(ctk.CTkFrame):
             # compra coincide con lo que se paga.
             costo = costo_escrito / tamano
             unidad = a_numero(self.f_unidad.obtener(), "Precio unidad")
-            mayor = a_numero(self.f_mayor.obtener(), "Precio por mayor")
+            texto_mayor = self.f_mayor.obtener()
+            if self._mayor_exacto is not None and texto_mayor == self._mayor_texto:
+                mayor = self._mayor_exacto              # el del producto, exacto
+            else:                                       # escrito por envase
+                mayor = round(a_numero(texto_mayor, "Precio por mayor") / tamano, 6)
             conocido = self._producto_conocido(codigo, nombre)
             if conocido is None:
                 if not nombre:
@@ -500,7 +560,10 @@ class PantallaCompras(ctk.CTkFrame):
             "categoria": self.f_categoria.obtener(),
             "cantidad": cantidad, "costo": costo,
             "precio_unidad": unidad,
-            "precio_mayor": inventario.mayor_por_unidad(mayor),   # se escribió por docena
+            "precio_mayor": mayor,
+            # Cómo se verá su precio por mayor en Inventario: como llegó.
+            "mayor_por": {UNIDADES: inventario.POR_UNIDAD,
+                          DOCENAS: inventario.POR_DOCENA}.get(modo),
             "accion": accion,
             "tamano_paquete": tamano if modo == PAQUETES else None})
         self._dibujar_lineas()
@@ -596,7 +659,8 @@ class PantallaCompras(ctk.CTkFrame):
     # ------------------------------------------------------------- registrar
     def _items(self):
         return [{k: l[k] for k in ("codigo", "nombre", "categoria", "cantidad",
-                                   "costo", "precio_unidad", "precio_mayor")}
+                                   "costo", "precio_unidad", "precio_mayor",
+                                   "mayor_por")}
                 for l in self._lineas]
 
     def _registrar(self):

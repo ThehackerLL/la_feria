@@ -132,11 +132,12 @@ def registrar_compra(items, proveedor="", pagos=None, proveedor_id=None,
                     / (existente.stock + cantidad), 6)
                 con.execute(
                     "UPDATE productos SET stock = stock + ?, costo = ?, "
-                    "precio_unidad = ?, precio_mayor = ?, activo = 1 "
-                    "WHERE id = ?",
+                    "precio_unidad = ?, precio_mayor = ?, mayor_por = ?, "
+                    "activo = 1 WHERE id = ?",
                     (cantidad, costo_nuevo,
                      precio_unidad or existente.precio_unidad,
                      precio_mayor or existente.precio_mayor,
+                     item.get("mayor_por") or existente.mayor_por,
                      existente.id))
                 producto = existente
                 antes, accion = existente.stock, "sumado"
@@ -148,7 +149,8 @@ def registrar_compra(items, proveedor="", pagos=None, proveedor_id=None,
                         categoria=item.get("categoria") or "",
                         costo=costo, precio_unidad=precio_unidad,
                         precio_mayor=precio_mayor, stock=cantidad,
-                        codigo=item.get("codigo") or "", con=con)
+                        codigo=item.get("codigo") or "", con=con,
+                        mayor_por=item.get("mayor_por") or inventario.POR_DOCENA)
                 except ValueError as error:
                     raise ValueError(f"Línea {n}: {error}")
                 antes, accion = 0, "creado"

@@ -15,6 +15,7 @@ class Producto:
     stock_minimo: int
     activo: int = 1
     creado: str = ""
+    mayor_por: str = "docena"   # cómo se escribe el precio por mayor: unidad o docena
 
     @property
     def valor_stock(self):

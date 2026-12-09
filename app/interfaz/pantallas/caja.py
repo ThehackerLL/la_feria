@@ -10,7 +10,7 @@ from datetime import date, datetime
 
 import customtkinter as ctk
 
-from app.interfaz import clave_dueno, estilos as e
+from app.interfaz import clave_dueno, estilos as e, iconos
 from app.interfaz.componentes import Alerta, Campo, Tabla, TarjetaResumen, boton
 from app.interfaz.dialogo_caja import cerrar_caja
 from app.interfaz.dialogo_credito import fecha_corta
@@ -119,6 +119,7 @@ class VistaCajaDia(ctk.CTkFrame):
             fg_color=e.COLOR_NEUTRO, hover_color=e.COLOR_NEUTRO_HOVER,
             text_color=e.COLOR_TEXTO, font=ctk.CTkFont(size=e.TAM_PEQUENO),
             command=self._alternar_ganancia)
+        iconos.marcar(self._b_ojo, "Ver", e.COLOR_TEXTO, tamano=14)
         self._b_ojo.place(relx=1.0, x=-10, y=8, anchor="ne")
 
     @property
@@ -410,6 +411,7 @@ class PantallaCaja(ctk.CTkFrame):
             b.configure(fg_color=e.COLOR_PRIMARIO if activo else e.COLOR_NEUTRO,
                         hover_color=e.COLOR_PRIMARIO_HOVER if activo else e.COLOR_NEUTRO_HOVER,
                         text_color="#FFFFFF" if activo else e.COLOR_TEXTO)
+            iconos.marcar(b, n, "#FFFFFF" if activo else e.COLOR_TEXTO)
         self.refrescar()
 
     def refrescar(self):

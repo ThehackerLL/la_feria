@@ -8,7 +8,8 @@ UNIDADES (el precio es siempre por unidad y el stock se descuenta en unidades). 
 Se puede poner una venta en espera (solo en memoria) para atender a otra
 persona. Si el cliente pide envío, «Envío» guarda los datos antes de cobrar y
 al cobrar queda en la pestaña Envíos, ligado a la venta. Atajos: F2 busca un
-producto y F9 cobra.
+producto, Enter cobra (con el buscador vacío o fuera de las casillas del
+producto) y Ctrl+Z quita una línea de la venta.
 """
 from datetime import datetime
 
@@ -16,7 +17,7 @@ import tkinter as tk
 
 import customtkinter as ctk
 
-from app.interfaz import estilos as e
+from app.interfaz import estilos as e, iconos
 from app.interfaz.componentes import (Alerta, Campo, Tabla, _Dialogo, aviso,
                                       boton, confirmar)
 from app.interfaz.dialogo_cliente import elegir_cliente
@@ -27,13 +28,14 @@ from app.servicios import (clientes, envios, inventario, paquetes, seguridad,
                            ventas)
 from app.utilidades.formato import entero, moneda
 from app.utilidades.validaciones import a_entero, a_numero
+from app.servicios.escala import factor as tamano_programa
 
 COLUMNAS_BUSQUEDA = [
-    ("codigo", "Código", 64, "w"),
+    ("codigo", "Código", 72, "w"),
     ("nombre", "Producto", 120, "w", True),   # la que se estira
     ("stock", "Stock", 50, "e"),
     ("unidad", "Unidad", 62, "e"),
-    ("mayor", "Mayor doc.", 80, "e"),
+    ("mayor", "Mayor", 70, "e"),
 ]
 COLUMNAS_LINEAS = [
     ("n", "#", 40, "center"),
@@ -51,6 +53,7 @@ COLUMNAS_ESPERA = [
     ("subtotal", "Subtotal", 110, "e"),
 ]
 ETIQUETA_TIPO = {"unidad": "Unidad", "mayor": "Mayor"}
+BOTON_TIPO = {"unidad": "Unidad", "mayor": "Por mayor"}
 MAX_BUSQUEDA = 60
 UNIDADES, DOCENAS, PAQUETES = "Unidades", "Docenas", "Paquetes"
 VENDE_EN = (UNIDADES, DOCENAS, PAQUETES)
@@ -195,7 +198,10 @@ class PantallaVentas(ctk.CTkFrame):
         ventana = self.winfo_toplevel()
         ventana.bind("<F2>", lambda _ev: self._atajo(self.f_buscar.foco),
                      add="+")
-        ventana.bind("<F9>", lambda _ev: self._atajo(self._cobrar), add="+")
+        ventana.bind("<Return>", self._enter_cobra, add="+")
+        for tecla in ("<Control-z>", "<Control-Z>"):      # también con Bloq Mayús
+            ventana.bind(tecla, lambda _ev: self._atajo(self._quitar_con_atajo),
+                         add="+")
 
     def _atajo(self, accion):
         if self.winfo_ismapped():
@@ -207,6 +213,10 @@ class PantallaVentas(ctk.CTkFrame):
                              border_color=e.COLOR_BORDE)
         panel.grid(row=0, column=0, sticky="ns", padx=(0, e.MARGEN))
         panel.grid_propagate(False)
+        self._panel_buscar = panel
+        # En ventanas bajas la lista muestra menos filas, para que siempre
+        # quepan los botones de abajo («Agregar a la venta»).
+        panel.bind("<Configure>", lambda _ev: self._ajustar_filas(), add="+")
         panel.grid_columnconfigure((0, 1), weight=1, uniform="col")
 
         ctk.CTkLabel(panel, text="Agregar producto", anchor="w",
@@ -243,9 +253,15 @@ class PantallaVentas(ctk.CTkFrame):
                       pady=4)
         selector.grid_columnconfigure((0, 1), weight=1, uniform="tipo")
         self._botones_tipo = {}
+        # Icono de cada botón: blanco cuando está elegido, oscuro si no.
+        self._iconos_tipo = {
+            tipo: (iconos.icono(nombre, "#FFFFFF", tamano=18),
+                   iconos.icono(nombre, e.COLOR_TEXTO, tamano=18))
+            for tipo, nombre in (("unidad", "Por unidad"), ("mayor", "Por docena"))}
         for columna, tipo in enumerate(("unidad", "mayor")):
-            b = boton(selector, ETIQUETA_TIPO[tipo],
+            b = boton(selector, BOTON_TIPO[tipo],
                       lambda t=tipo: self._elegir_tipo(t), "secundario")
+            b.configure(compound="left")
             b.grid(row=0, column=columna, sticky="ew",
                    padx=(0, 4) if columna == 0 else (4, 0))
             self._botones_tipo[tipo] = b
@@ -298,10 +314,12 @@ class PantallaVentas(ctk.CTkFrame):
         botones = ctk.CTkFrame(panel, fg_color="transparent")
         botones.grid(row=7, column=0, columnspan=2, sticky="ew", padx=16,
                      pady=(12, 16))
-        boton(botones, "Agregar a la venta", self._agregar, "principal",
-              ancho=190).pack(side="left")
-        boton(botones, "Limpiar", self._limpiar_formulario, "secundario",
-              ancho=90).pack(side="left", padx=8)
+        iconos.poner(boton(botones, "Agregar a la venta", self._agregar,
+                           "principal", ancho=190),
+                     "Agregar", "#FFFFFF").pack(side="left")
+        iconos.poner(boton(botones, "Limpiar", self._limpiar_formulario,
+                           "secundario", ancho=100),
+                     "Limpiar", e.COLOR_TEXTO).pack(side="left", padx=8)
 
     # ------------------------------------------------ unidades / docenas / paquetes
     @staticmethod
@@ -333,13 +351,11 @@ class PantallaVentas(ctk.CTkFrame):
             self._poner_etiqueta(self.f_cantidad, "Cantidad")
             self._poner_etiqueta(self.f_precio, "Precio de esta venta")
             self._fila_conversion.grid_remove()
-            self._lista.arbol.configure(height=FILAS_LISTA)
+            self.after_idle(self._ajustar_filas)
             return
         # Solo en ventanas bajas la lista se acorta (sigue ahí, con su filtro)
         # para que quepa el botón; en pantallas altas se queda como está.
-        baja = self.winfo_height() < ALTO_MINIMO_LISTA_COMPLETA
-        self._lista.arbol.configure(
-            height=FILAS_LISTA_CORTA if baja else FILAS_LISTA)
+        self.after_idle(self._ajustar_filas)      # la fila de conversión ocupa lugar
         self._poner_etiqueta(self.f_cantidad, f"{modo}")
         self._poner_etiqueta(self.f_precio, f"Precio por {self._nombre_envase(1)}")
         if modo == PAQUETES:
@@ -352,6 +368,27 @@ class PantallaVentas(ctk.CTkFrame):
             self._conversion.grid(row=0, column=0, columnspan=2)
         self._fila_conversion.grid()
         self._actualizar_conversion()
+
+    def _ajustar_filas(self):
+        """Cuántas filas muestra la lista de productos: las 5 de siempre si
+        hay espacio; si la ventana es baja, menos (mínimo 2), para que todo lo
+        de abajo entre sin cortarse."""
+        panel = getattr(self, "_panel_buscar", None)
+        if panel is None or not panel.winfo_ismapped():
+            return
+
+        def margen(w):
+            pady = w.grid_info().get("pady", 0)
+            partes = pady if isinstance(pady, (tuple, list)) else (pady, pady)
+            return sum(int(str(x)) for x in partes)
+
+        otros = sum(w.winfo_reqheight() + margen(w) for w in panel.grid_slaves()
+                    if w is not self._lista)
+        libre = panel.winfo_height() - otros - margen(self._lista) - 6
+        fila = round(e.ALTO_FILA * tamano_programa())
+        filas = max(FILAS_LISTA_CORTA, min(FILAS_LISTA, libre // fila - 1))
+        if int(self._lista.arbol.cget("height")) != filas:
+            self._lista.arbol.configure(height=filas)
 
     def _cambio_modo(self):
         """El usuario cambió «En»: docenas y paquetes se venden por mayor."""
@@ -424,13 +461,28 @@ class PantallaVentas(ctk.CTkFrame):
         coincidencias = inventario.buscar_productos(texto)[:MAX_BUSQUEDA]
         self._lista.cargar([
             (p.id, (p.codigo, p.nombre, entero(p.stock),
-                    moneda(p.precio_unidad),
-                    moneda(inventario.mayor_por_docena(p.precio_mayor))),
+                    moneda(p.precio_unidad), moneda(p.precio_mayor)),
              "peligro" if p.stock <= 0 else ("aviso" if p.bajo_stock else ""))
             for p in coincidencias])
 
+    def _enter_cobra(self, evento):
+        """Enter cobra la venta, salvo que se esté escribiendo en las casillas
+        del producto (ahí Enter busca o agrega, como siempre)."""
+        if not self.winfo_ismapped():
+            return
+        foco = str(evento.widget)
+        casillas = (self.f_buscar, self.f_precio, self.f_cantidad, self.f_tamano)
+        if any(foco.startswith(str(c.caja)) for c in casillas):
+            return
+        self._cobrar()
+
     def _elegir_primero(self):
-        """Enter en el buscador: elige la primera coincidencia (o la exacta)."""
+        """Enter en el buscador: elige la primera coincidencia (o la exacta).
+        Con el buscador vacío y productos en la venta, cobra."""
+        if not self.f_buscar.obtener():
+            if self._lineas:
+                self._cobrar()
+            return
         texto = self.f_buscar.obtener().upper()
         productos = inventario.buscar_productos(self.f_buscar.obtener())
         if not productos:
@@ -490,7 +542,8 @@ class PantallaVentas(ctk.CTkFrame):
             fondo, hover, texto = (
                 (e.COLOR_PRIMARIO, e.COLOR_PRIMARIO_HOVER, "#FFFFFF") if activo
                 else (e.COLOR_NEUTRO, e.COLOR_NEUTRO_HOVER, e.COLOR_TEXTO))
-            b.configure(fg_color=fondo, hover_color=hover, text_color=texto)
+            b.configure(fg_color=fondo, hover_color=hover, text_color=texto,
+                        image=self._iconos_tipo[tipo][0 if activo else 1])
 
     def _elegir_tipo(self, tipo):
         self._tipo_elegido = tipo
@@ -539,9 +592,10 @@ class PantallaVentas(ctk.CTkFrame):
 
         pie = ctk.CTkFrame(derecha, border_width=1, border_color=e.COLOR_BORDE)
         pie.pack(fill="x", pady=(e.ESPACIO, 0))
-        # Reparto del ancho como en el diseño: cliente/envío 28 %, descuento 14 %,
-        # forma de pago 25 % y totales 25 % (las líneas finas no ocupan sitio).
-        for columna, peso in ((0, 28), (2, 14), (4, 25), (6, 25)):
+        # Reparto del ancho: cliente/envío 33 % (así el nombre no se corta en
+        # ventanas chicas), descuento 13 %, forma de pago 20 % y totales 26 %
+        # (las líneas finas no ocupan sitio).
+        for columna, peso in ((0, 33), (2, 13), (4, 20), (6, 26)):
             pie.grid_columnconfigure(columna, weight=peso, uniform="pie")
         pequeno = ctk.CTkFont(size=e.TAM_PEQUENO)
         negrita = ctk.CTkFont(weight="bold")
@@ -554,11 +608,12 @@ class PantallaVentas(ctk.CTkFrame):
         fila_cliente.pack(fill="x")
         self._boton_cliente = boton(fila_cliente, "Cambiar",
                                     self._elegir_cliente, "secundario",
-                                    ancho=88)
+                                    ancho=78)
         self._boton_cliente.pack(side="right")
         self._boton_sin_cliente = boton(fila_cliente, "×",
                                         self._quitar_cliente, "secundario",
                                         ancho=32)
+        self._insignia(fila_cliente, "Cliente")
         texto_cliente = ctk.CTkFrame(fila_cliente, fg_color="transparent")
         texto_cliente.pack(side="left")
         self._marco_cliente = texto_cliente
@@ -566,17 +621,21 @@ class PantallaVentas(ctk.CTkFrame):
                      text_color=e.COLOR_TEXTO_SUAVE, font=pequeno
                      ).pack(anchor="w")
         self._nombre_cliente = ctk.CTkLabel(texto_cliente, text="",
-                                            anchor="w", font=negrita)
+                                            anchor="w", justify="left",
+                                            font=negrita)
         self._nombre_cliente.pack(anchor="w")
+        self._ajuste_cliente = self._ajustar_al_espacio(
+            fila_cliente, texto_cliente, self._nombre_cliente)
 
         fila_envio = ctk.CTkFrame(izquierda, fg_color="transparent")
         fila_envio.pack(fill="x", pady=(10, 0))
         self._boton_envio = boton(fila_envio, "Enviar A", self._elegir_envio,
-                                  "secundario", ancho=88)
+                                  "secundario", ancho=78)
         self._boton_envio.pack(side="right")
         self._boton_sin_envio = boton(fila_envio, "×",
                                       self._quitar_envio, "secundario",
                                       ancho=32)
+        self._insignia(fila_envio, "Envío")
         texto_envio = ctk.CTkFrame(fila_envio, fg_color="transparent")
         texto_envio.pack(side="left")
         self._marco_envio = texto_envio
@@ -584,13 +643,16 @@ class PantallaVentas(ctk.CTkFrame):
                      text_color=e.COLOR_TEXTO_SUAVE, font=pequeno
                      ).pack(anchor="w")
         self._texto_envio = ctk.CTkLabel(texto_envio, text="", anchor="w",
-                                         font=negrita)
+                                         justify="left", font=negrita)
         self._texto_envio.pack(anchor="w")
+        self._ajuste_envio = self._ajustar_al_espacio(
+            fila_envio, texto_envio, self._texto_envio)
 
         # Columna 2: descuento
         self._separador_vertical(pie, 1)
-        self.f_descuento = Campo(pie, "Descuento (S/)", ancho=100,
+        self.f_descuento = Campo(pie, "Descuento", ancho=100,
                                  ayuda="0.00")
+        iconos.dentro(self.f_descuento.caja, "Descuento", e.COLOR_TEXTO_SUAVE)
         self.f_descuento.grid(row=0, column=2, sticky="new", padx=12,
                               pady=14)
         self.f_descuento.al_escribir(self._recalcular)
@@ -608,6 +670,7 @@ class PantallaVentas(ctk.CTkFrame):
             dropdown_font=ctk.CTkFont(size=e.TAM_TEXTO))
         self._pago.set(ventas.FORMAS_PAGO[0])
         self._pago.pack(fill="x", pady=(2, 0))
+        iconos.dentro(self._pago, "Forma de pago", e.COLOR_TEXTO)
 
         # Columna 4: subtotal, descuento y total
         self._separador_vertical(pie, 5)
@@ -646,27 +709,32 @@ class PantallaVentas(ctk.CTkFrame):
         acciones = ctk.CTkFrame(pie, fg_color="transparent")
         acciones.grid(row=2, column=0, columnspan=7, sticky="ew", padx=16,
                       pady=14)
-        self._boton_quitar = boton(acciones, "Quitar línea",
-                                   self._quitar_linea, "secundario", ancho=110)
+        self._boton_quitar = iconos.poner(
+            boton(acciones, "Quitar línea", self._quitar_linea, "secundario",
+                  ancho=0), "Quitar línea", e.COLOR_TEXTO)
         self._boton_quitar.pack(side="left")
-        self._boton_cobrar = boton(acciones, "COBRAR  (F9)", self._cobrar,
-                                   "ok", ancho=190)
+        self._boton_cobrar = boton(acciones, "COBRAR", self._cobrar,
+                                   "ok", ancho=150)
         self._boton_cobrar.configure(height=44,
                                      font=ctk.CTkFont(size=e.TAM_SUBTITULO,
                                                       weight="bold"))
+        iconos.poner(self._boton_cobrar, "Cobrar", "#FFFFFF", tamano=22)
         self._boton_cobrar.pack(side="right")
         self._boton_credito = boton(acciones, "A crédito", self._a_credito,
                                     "principal", ancho=120)
-        self._boton_credito.configure(height=44)
-        self._boton_credito.pack(side="right", padx=(0, 8))
+        self._boton_credito.configure(height=44, width=0)
+        iconos.poner(self._boton_credito, "A crédito", "#FFFFFF")
+        self._boton_credito.pack(side="right", padx=(0, 6))
         self._boton_poner = boton(acciones, "Poner en espera",
                                   self._poner_en_espera, "secundario",
                                   ancho=150)
-        self._boton_poner.configure(height=44)
-        self._boton_poner.pack(side="right", padx=(0, 8))
+        self._boton_poner.configure(height=44, width=0)
+        iconos.poner(self._boton_poner, "Poner en espera", e.COLOR_TEXTO)
+        self._boton_poner.pack(side="right", padx=(0, 6))
         self._boton_espera = boton(acciones, "", self._abrir_espera,
-                                   "principal", ancho=130)
+                                   "principal", ancho=0)
         self._boton_espera.configure(height=44)
+        iconos.poner(self._boton_espera, "Poner en espera", "#FFFFFF")
         # Resumen corto (o el error del descuento, en rojo). Va al final para
         # que, si falta espacio, se recorte él y no los botones.
         self._resumen = ctk.CTkLabel(acciones, text="", anchor="w",
@@ -677,6 +745,36 @@ class PantallaVentas(ctk.CTkFrame):
     def _corto(texto, largo=20):
         """Recorta un texto largo para que no empuje los botones."""
         return texto if len(texto) <= largo else texto[:largo - 1] + "…"
+
+    @staticmethod
+    def _ajustar_al_espacio(fila, marco, etiqueta):
+        """Si el nombre no entra junto al botón (ventana chica), pasa a dos
+        renglones en vez de cortarse («Público gen…»)."""
+        def ajustar(_ev=None):
+            escala = etiqueta._get_widget_scaling()
+            # winfo_reqwidth: el ancho que piden (se sabe aunque aún no se vean)
+            usado = sum(w.winfo_reqwidth() + 8 for w in fila.pack_slaves()
+                        if w is not marco)
+            libre = int((fila.winfo_width() - usado) / escala)
+            # Nunca más angosto que la palabra más larga (no partir palabras).
+            fuente = etiqueta.cget("font")
+            palabras = etiqueta.cget("text").split() or [""]
+            mas_larga = max(fuente.measure(p) for p in palabras) + 2
+            nuevo = max(mas_larga, libre)
+            if nuevo != getattr(etiqueta, "_ancho_libre", None):
+                etiqueta._ancho_libre = nuevo
+                etiqueta.configure(wraplength=nuevo)
+        fila.bind("<Configure>", ajustar, add="+")
+        return ajustar
+
+    @staticmethod
+    def _insignia(fila, nombre):
+        """Circulito celeste con el icono (persona para Cliente, avión para
+        Envío), a la izquierda del texto."""
+        imagen = iconos.en_circulo(nombre, e.COLOR_PRIMARIO, "#E4ECF6", tamano=30)
+        if imagen is not None:
+            ctk.CTkLabel(fila, text="", image=imagen, width=30
+                         ).pack(side="left", padx=(0, 8))
 
     @staticmethod
     def _separador_vertical(pie, columna):
@@ -761,7 +859,7 @@ class PantallaVentas(ctk.CTkFrame):
         detalle = None if modo == UNIDADES else (modo, envases, tamano)
         if modo == PAQUETES:       # si no estaba anotado, se recuerda (Compras manda)
             paquetes.guardar_si_falta(p.id, tamano)
-        for linea in self._lineas:      # mismo producto, tipo y precio: suma
+        for indice, linea in enumerate(self._lineas):   # mismo producto, tipo y precio: suma
             if (linea["producto_id"], linea["tipo"], linea["precio"]) == (
                     p.id, tipo, precio):
                 linea["cantidad"] += cantidad
@@ -777,6 +875,7 @@ class PantallaVentas(ctk.CTkFrame):
                 "producto_id": p.id, "codigo": p.codigo, "nombre": p.nombre,
                 "tipo": tipo, "cantidad": cantidad, "precio": precio,
                 "detalle": detalle})
+            indice = len(self._lineas) - 1
         if precio < p.costo:
             self.alerta.mostrar(
                 f"Ojo: el precio de {p.nombre} está por debajo de su costo. "
@@ -789,6 +888,18 @@ class PantallaVentas(ctk.CTkFrame):
             self.alerta.ocultar()
         self._dibujar_lineas()
         self._limpiar_formulario()
+        self._seleccionar_linea(indice)          # lo recién agregado queda elegido
+
+    def _seleccionar_linea(self, indice=None):
+        """Deja elegida una línea de «Venta actual» (por defecto la última),
+        así se puede quitar sin tener que hacerle clic."""
+        if not self._lineas:
+            return
+        if indice is None or indice >= len(self._lineas):
+            indice = len(self._lineas) - 1
+        self.tabla.arbol.selection_set(str(indice))
+        self.tabla.arbol.see(str(indice))
+        self._boton_quitar.configure(state="normal")
 
     def _quitar_linea(self):
         elegido = self.tabla.seleccionado()
@@ -797,6 +908,21 @@ class PantallaVentas(ctk.CTkFrame):
         del self._lineas[int(elegido)]
         self._dibujar_lineas()
         self._mostrar_elegido()
+        self._seleccionar_linea()
+
+    def _quitar_con_atajo(self):
+        """Ctrl+Z: quita la línea elegida; si no hay ninguna elegida, la
+        última que se agregó (como «deshacer»)."""
+        if not self._lineas:
+            return
+        elegido = self.tabla.seleccionado()
+        i = int(elegido) if elegido is not None else len(self._lineas) - 1
+        quitada = self._lineas.pop(i)
+        self._dibujar_lineas()
+        self._mostrar_elegido()
+        self._seleccionar_linea()
+        self.alerta.mostrar(f"Se quitó de la venta: {quitada['nombre']}.", "error",
+                            segundos=4)
 
     # ------------------------------------------------------------------ envío
     def _mostrar_envio(self):
@@ -811,8 +937,9 @@ class PantallaVentas(ctk.CTkFrame):
                                  f"{self._envio['nombre']}"),
                 text_color=e.COLOR_PRIMARIO)
             self._boton_envio.configure(text="Editar")
-            self._boton_sin_envio.pack(side="right", padx=(0, 8),
+            self._boton_sin_envio.pack(side="right", padx=(0, 4),
                                        before=self._marco_envio)
+        self.after_idle(self._ajuste_envio)      # el espacio libre cambió
 
     def _elegir_envio(self):
         """Pide los datos del envío. Se guarda al cobrar la venta."""
@@ -853,8 +980,9 @@ class PantallaVentas(ctk.CTkFrame):
             self._nombre_cliente.configure(
                 text=self._corto(self._cliente.nombre),
                 text_color=e.COLOR_PRIMARIO)
-            self._boton_sin_cliente.pack(side="right", padx=(0, 8),
+            self._boton_sin_cliente.pack(side="right", padx=(0, 4),
                                          before=self._marco_cliente)
+        self.after_idle(self._ajuste_cliente)    # el espacio libre cambió
 
     def _elegir_cliente(self):
         cliente = elegir_cliente(self)
@@ -1057,7 +1185,7 @@ class PantallaVentas(ctk.CTkFrame):
         """Muestra el botón «En espera (n)» solo si hay ventas guardadas."""
         if self._espera:
             self._boton_espera.configure(text=f"En espera ({len(self._espera)})")
-            self._boton_espera.pack(side="right", padx=(0, 8),
+            self._boton_espera.pack(side="right", padx=(0, 6),
                                     before=self._boton_poner)
         else:
             self._boton_espera.pack_forget()

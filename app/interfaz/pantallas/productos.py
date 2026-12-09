@@ -6,6 +6,7 @@ from app.interfaz import estilos as e
 from app.interfaz.dialogo_formulario import pedir_formulario
 from app.interfaz.componentes import (Alerta, Campo, CampoLista, Tabla,
                                       TarjetaResumen, boton, confirmar)
+from app.interfaz.precio_mayor import CampoPrecioMayor
 from app.servicios import inventario
 from app.utilidades.formato import entero, moneda
 from app.utilidades.validaciones import a_entero, a_numero
@@ -18,7 +19,7 @@ COLUMNAS = [
     ("nombre", "Producto", 160, "w", True),   # la que se estira
     ("costo", "Costo", 85, "e"),
     ("unidad", "P. unidad", 90, "e"),
-    ("mayor", "Mayor docena", 105, "e"),
+    ("mayor", "P. mayor", 90, "e"),
     ("stock", "Stock", 60, "e"),
     ("valor", "Valor stock", 110, "e"),
 ]
@@ -98,8 +99,7 @@ class PantallaProductos(ctk.CTkFrame):
                 "aviso" if p.bajo_stock else "")
             filas.append((p.id, (
                 p.codigo, p.categoria, p.nombre, moneda(p.costo),
-                moneda(p.precio_unidad),
-                moneda(inventario.mayor_por_docena(p.precio_mayor)),
+                moneda(p.precio_unidad), moneda(p.precio_mayor),
                 entero(p.stock), moneda(p.valor_stock)), estado))
         seleccionado = self.tabla.seleccionado()
         self.tabla.cargar(filas)
@@ -115,7 +115,7 @@ class PantallaProductos(ctk.CTkFrame):
         panel.grid(row=0, column=1, sticky="ns", padx=(e.MARGEN, 0))
         panel.grid_propagate(False)
         panel.grid_columnconfigure((0, 1), weight=1, uniform="col")
-        panel.grid_rowconfigure(7, weight=1)    # empuja «Quitar categoría» al fondo
+        panel.grid_rowconfigure(8, weight=1)    # empuja «Quitar categoría» al fondo
 
         self._titulo_form = ctk.CTkLabel(
             panel, text="", anchor="w",
@@ -123,15 +123,28 @@ class PantallaProductos(ctk.CTkFrame):
         self._titulo_form.grid(row=0, column=0, columnspan=2, sticky="ew",
                                padx=16, pady=(14, 6))
 
+        # Arriba: cómo se escribe el precio por mayor (por unidad o por docena).
+        fila_modo = ctk.CTkFrame(panel, fg_color="transparent")
+        fila_modo.grid(row=1, column=0, columnspan=2, sticky="ew", padx=16,
+                       pady=(0, 4))
+        ctk.CTkLabel(fila_modo, text="El precio por mayor se escribe:", anchor="w",
+                     text_color=e.COLOR_TEXTO_SUAVE,
+                     font=ctk.CTkFont(size=e.TAM_PEQUENO)).pack(fill="x")
         self.f_categoria = CampoLista(panel, "Categoría")
-        self.f_categoria.grid(row=1, column=0, columnspan=2, sticky="ew",
+        self.f_categoria.grid(row=2, column=0, columnspan=2, sticky="ew",
                               padx=16, pady=4)
         self.f_nombre = Campo(panel, "Producto")
-        self.f_nombre.grid(row=2, column=0, columnspan=2, sticky="ew",
+        self.f_nombre.grid(row=3, column=0, columnspan=2, sticky="ew",
                            padx=16, pady=4)
         self.f_costo = Campo(panel, "Costo", ayuda="0.00")
         self.f_unidad = Campo(panel, "Precio unidad", ayuda="0.00")
-        self.f_mayor = Campo(panel, "Precio por mayor (docena)", ayuda="0.00")
+        # Precio por mayor: con botones «Por unidad / Por docena» y la cuenta
+        # hecha debajo (ver interfaz/precio_mayor.py).
+        self.f_mayor = CampoPrecioMayor(panel, ancho_texto=150,
+                                        botones_en=fila_modo)
+        self.f_mayor.vigilar(lambda: a_numero(self.f_costo.obtener()),
+                             lambda: a_numero(self.f_unidad.obtener()))
+        self.f_mayor.al_enter(self.guardar)
         self.f_stock = Campo(panel, "Stock", ayuda="0")
         # El stock mínimo y el código los pone el programa: se ven, pero no se
         # escriben (en gris).
@@ -143,22 +156,26 @@ class PantallaProductos(ctk.CTkFrame):
         self._poner_fijo(self.f_minimo, config.STOCK_MINIMO_DEFECTO)
         self._minimo_actual = config.STOCK_MINIMO_DEFECTO
         self._poner_codigo(CODIGO_NUEVO)
+        # El mismo orden de siempre: Stock | Costo, Mayor | Unidad, Mínimo | Código.
         pares = [(self.f_stock, self.f_costo), (self.f_mayor, self.f_unidad),
                  (self.f_minimo, self.f_codigo)]
-        for fila, (izq, der) in enumerate(pares, start=3):
-            izq.grid(row=fila, column=0, sticky="ew", padx=(16, 6), pady=4)
-            der.grid(row=fila, column=1, sticky="ew", padx=(6, 16), pady=4)
+        for fila, (izq, der) in enumerate(pares, start=4):
+            izq.grid(row=fila, column=0, sticky="new", padx=(16, 6), pady=4)
+            der.grid(row=fila, column=1, sticky="new", padx=(6, 16), pady=4)
 
         self._campos = [self.f_nombre, self.f_costo, self.f_unidad,
-                        self.f_mayor, self.f_stock]
+                        self.f_stock]
         for campo in self._campos:
             campo.al_enter(self.guardar)
+        for campo in (self.f_costo, self.f_unidad):   # los avisos del por mayor
+            campo.caja.bind("<KeyRelease>", lambda _ev: self.f_mayor.revisar(),
+                            add="+")
         self._ordenar_tab([self.f_categoria.caja, self.f_nombre.caja,
                            self.f_stock.caja, self.f_costo.caja,
                            self.f_mayor.caja, self.f_unidad.caja])
 
         botones = ctk.CTkFrame(panel, fg_color="transparent")
-        botones.grid(row=6, column=0, columnspan=2, sticky="ew",
+        botones.grid(row=7, column=0, columnspan=2, sticky="ew",
                      padx=16, pady=(14, 0))
         boton(botones, "Guardar", self.guardar, "ok", ancho=110
               ).pack(side="left")
@@ -168,7 +185,7 @@ class PantallaProductos(ctk.CTkFrame):
                                    ancho=90)
         self._boton_quitar.pack(side="right")
         boton(panel, "Quitar categoría", self.quitar_categoria, "secundario"
-              ).grid(row=7, column=0, columnspan=2, sticky="sew",
+              ).grid(row=8, column=0, columnspan=2, sticky="sew",
                      padx=16, pady=(10, 14))
 
     @staticmethod
@@ -223,6 +240,7 @@ class PantallaProductos(ctk.CTkFrame):
         self.f_categoria.limpiar()
         for campo in self._campos:
             campo.limpiar()
+        self.f_mayor.limpiar(inventario.POR_DOCENA)
         self._poner_minimo(config.STOCK_MINIMO_DEFECTO)
         self._poner_codigo(CODIGO_NUEVO)
         self._boton_quitar.configure(state="disabled")
@@ -240,17 +258,15 @@ class PantallaProductos(ctk.CTkFrame):
         self.f_categoria.poner(producto.categoria)
         self.f_nombre.poner(producto.nombre)
         self._poner_codigo(producto.codigo)
-        docena = inventario.mayor_por_docena(producto.precio_mayor)
         # Se recuerda el valor exacto (8.333333) y lo que se ve (8.33): si no se
         # toca el campo, al guardar se conserva el exacto y no se pierden céntimos.
         self._cargado = {}
-        for campo, exacto, visto in (
-                (self.f_costo, producto.costo, producto.costo),
-                (self.f_unidad, producto.precio_unidad, producto.precio_unidad),
-                (self.f_mayor, producto.precio_mayor, docena)):
-            texto = self._texto_numero(visto)
+        for campo, exacto in ((self.f_costo, producto.costo),
+                              (self.f_unidad, producto.precio_unidad)):
+            texto = self._texto_numero(exacto)
             campo.poner(texto)
             self._cargado[id(campo)] = (texto, exacto)
+        self.f_mayor.poner(producto.precio_mayor, producto.mayor_por)
         self.f_stock.poner(producto.stock)
         self._poner_minimo(producto.stock_minimo)
         self._boton_quitar.configure(state="normal")
@@ -273,8 +289,8 @@ class PantallaProductos(ctk.CTkFrame):
                 categoria=self.f_categoria.obtener(),
                 costo=self._numero(self.f_costo, "Costo"),
                 precio_unidad=self._numero(self.f_unidad, "Precio unidad"),
-                precio_mayor=self._numero(self.f_mayor, "Precio por mayor",
-                                          inventario.mayor_por_unidad),
+                precio_mayor=self.f_mayor.obtener(),
+                mayor_por=self.f_mayor.modo(),
                 stock=a_entero(self.f_stock.obtener(), "Stock"),
                 stock_minimo=self._minimo_actual,
                 codigo=self._codigo_actual)

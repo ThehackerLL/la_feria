@@ -8,7 +8,7 @@ from app.base_datos.conexion import transaccion
 from app.modelos.producto import Producto
 
 COLUMNAS = ("id, codigo, categoria, nombre, costo, precio_unidad, "
-            "precio_mayor, stock, stock_minimo, activo, creado")
+            "precio_mayor, stock, stock_minimo, activo, creado, mayor_por")
 
 # El precio por mayor se ESCRIBE por docena (S/ 22 la docena) pero se guarda
 # por unidad y exacto (22 / 12 = 1.833333): así 12 unidades vuelven a sumar
@@ -24,6 +24,30 @@ def mayor_por_docena(precio_unidad_mayor):
 def mayor_por_unidad(precio_docena):
     """22 -> 1.833333 (lo que se guarda)."""
     return round((precio_docena or 0) / DOCENA, 6)
+
+
+# Cada producto recuerda cómo se escribe su precio por mayor: por docena
+# (calzones, medias) o por unidad (polos que se venden de 3 o de 6).
+POR_UNIDAD, POR_DOCENA = "unidad", "docena"
+MODOS_MAYOR = (POR_UNIDAD, POR_DOCENA)
+
+
+def mayor_escrito_a_unidad(valor, modo):
+    """Lo escrito en pantalla -> precio por unidad que se guarda."""
+    return mayor_por_unidad(valor) if modo == POR_DOCENA else round(valor or 0, 6)
+
+
+def mayor_para_mostrar(precio_unidad_mayor, modo):
+    """Precio por unidad guardado -> lo que se escribe en pantalla."""
+    if modo == POR_DOCENA:
+        return mayor_por_docena(precio_unidad_mayor)
+    return round(precio_unidad_mayor or 0, 2)
+
+
+def _modo(mayor_por):
+    if mayor_por not in MODOS_MAYOR:
+        raise ValueError("Precio por mayor: elige si es por unidad o por docena.")
+    return mayor_por
 
 
 def _sin_tildes(texto):
@@ -176,8 +200,10 @@ def _validar(nombre, categoria, costo, precio_unidad, precio_mayor,
 
 
 def crear_producto(nombre, categoria, costo=0, precio_unidad=0, precio_mayor=0,
-                   stock=0, stock_minimo=None, codigo="", con=None):
+                   stock=0, stock_minimo=None, codigo="", con=None,
+                   mayor_por=POR_DOCENA):
     """Crea un producto. Si no se da código, se genera uno automático."""
+    mayor_por = _modo(mayor_por)
     if stock_minimo is None:
         stock_minimo = config.STOCK_MINIMO_DEFECTO
     nombre, categoria = _validar(nombre, categoria, costo, precio_unidad,
@@ -195,9 +221,9 @@ def crear_producto(nombre, categoria, costo=0, precio_unidad=0, precio_mayor=0,
             c.execute(
                 "UPDATE productos SET categoria=?, nombre=?, costo=?, "
                 "precio_unidad=?, precio_mayor=?, stock=?, stock_minimo=?, "
-                "activo=1 WHERE id=?",
+                "mayor_por=?, activo=1 WHERE id=?",
                 (categoria, nombre, costo, precio_unidad, precio_mayor, stock,
-                 stock_minimo, repetido.id))
+                 stock_minimo, mayor_por, repetido.id))
             return _obtener(c, repetido.id)
         codigo = (codigo or "").strip().upper() or _generar_codigo(c, categoria)
         if c.execute("SELECT 1 FROM productos WHERE codigo = ?",
@@ -205,18 +231,22 @@ def crear_producto(nombre, categoria, costo=0, precio_unidad=0, precio_mayor=0,
             raise ValueError(f"El código {codigo} ya existe.")
         cur = c.execute(
             "INSERT INTO productos (codigo, categoria, nombre, costo, "
-            "precio_unidad, precio_mayor, stock, stock_minimo) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "precio_unidad, precio_mayor, stock, stock_minimo, mayor_por) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (codigo, categoria, nombre, costo, precio_unidad, precio_mayor,
-             stock, stock_minimo))
+             stock, stock_minimo, mayor_por))
         return _obtener(c, cur.lastrowid)
     
 
 
 # ---------------------------------------------------------- editar y quitar
 def actualizar_producto(producto_id, nombre, categoria, costo, precio_unidad,
-                        precio_mayor, stock, stock_minimo, codigo=""):
-    """Edita un producto. Si el código viene vacío, se conserva el actual."""
+                        precio_mayor, stock, stock_minimo, codigo="",
+                        mayor_por=None):
+    """Edita un producto. Si el código viene vacío, se conserva el actual.
+    mayor_por None = no cambia cómo se escribe su precio por mayor."""
+    if mayor_por is not None:
+        _modo(mayor_por)
     nombre, categoria = _validar(nombre, categoria, costo, precio_unidad,
                                  precio_mayor, stock, stock_minimo)
     with _usar(None) as c:
@@ -242,10 +272,10 @@ def actualizar_producto(producto_id, nombre, categoria, costo, precio_unidad,
             raise ValueError(f"El código {codigo} ya lo usa otro producto.")
         c.execute(
             "UPDATE productos SET codigo=?, categoria=?, nombre=?, costo=?, "
-            "precio_unidad=?, precio_mayor=?, stock=?, stock_minimo=? "
-            "WHERE id=?",
+            "precio_unidad=?, precio_mayor=?, stock=?, stock_minimo=?, "
+            "mayor_por=? WHERE id=?",
             (codigo, categoria, nombre, costo, precio_unidad, precio_mayor,
-             stock, stock_minimo, producto_id))
+             stock, stock_minimo, mayor_por or actual.mayor_por, producto_id))
         return _obtener(c, producto_id)
 
 
