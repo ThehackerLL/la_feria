@@ -7,7 +7,8 @@ cuotas, se cobra la cuota elegida (completa o una parte) y los pagos hechos.
 import customtkinter as ctk
 
 from app.interfaz import estilos as e
-from app.interfaz.componentes import Alerta, Campo, Tabla, TarjetaResumen, boton
+from app.interfaz.componentes import (Alerta, Campo, MarcoDesplazable, Tabla,
+                                      TarjetaResumen, boton)
 from app.interfaz.dialogo_credito import fecha_corta
 from app.servicios import creditos, ventas
 from app.utilidades.formato import entero, moneda
@@ -130,8 +131,11 @@ class PantallaCreditos(ctk.CTkFrame):
 
     # ---------------------------------------------------------------- detalle
     def _crear_detalle(self):
-        panel = ctk.CTkFrame(self._cuerpo, border_width=1,
-                             border_color=e.COLOR_BORDE)
+        # Si la ventana es chica, el detalle se baja con la rueda del mouse
+        # (la barra aparece solo entonces); así «Pagos recibidos» no se corta.
+        panel = MarcoDesplazable(self._cuerpo, width=460, border_width=1,
+                                 border_color=e.COLOR_BORDE,
+                                 fg_color=e.COLOR_TARJETA)
         panel.grid(row=0, column=1, sticky="ns", padx=(e.MARGEN, 0))
         self._panel = panel
 
@@ -149,7 +153,7 @@ class PantallaCreditos(ctk.CTkFrame):
                                  text_color=e.COLOR_TEXTO_SUAVE)
         self._sub.pack(fill="x", padx=16, pady=(0, 6))
 
-        self.t_cuotas = Tabla(self._detalle, COLUMNAS_CUOTAS, alto=5)
+        self.t_cuotas = Tabla(self._detalle, COLUMNAS_CUOTAS, alto=5).solo_sus_filas()
         self.t_cuotas.arbol.tag_configure(
             "ok", background=e.COLOR_OK_FONDO, foreground=e.COLOR_OK)
         self.t_cuotas.pack(fill="x", padx=16)
@@ -180,7 +184,7 @@ class PantallaCreditos(ctk.CTkFrame):
         ctk.CTkLabel(self._detalle, text="Pagos recibidos", anchor="w",
                      font=ctk.CTkFont(weight="bold")
                      ).pack(fill="x", padx=16, pady=(12, 2))
-        self.t_pagos = Tabla(self._detalle, COLUMNAS_PAGOS, alto=3)
+        self.t_pagos = Tabla(self._detalle, COLUMNAS_PAGOS, alto=3).solo_sus_filas()
         self.t_pagos.pack(fill="x", padx=16, pady=(0, 14))
 
     def _limpiar_detalle(self):

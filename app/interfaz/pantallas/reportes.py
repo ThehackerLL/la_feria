@@ -12,7 +12,8 @@ from datetime import date
 import customtkinter as ctk
 
 from app.interfaz import clave_dueno, estilos as e, iconos
-from app.interfaz.componentes import Alerta, Tabla, TarjetaResumen, boton, confirmar
+from app.interfaz.componentes import (Alerta, MarcoDesplazable, Tabla,
+                                      TarjetaResumen, boton, confirmar)
 from app.interfaz.dialogo_credito import fecha_corta
 from app.servicios import excel, reportes, respaldos, seguridad
 from app.utilidades.formato import entero, moneda
@@ -166,7 +167,10 @@ class PantallaReportes(ctk.CTkFrame):
 
     # ------------------------------------------------------------- izquierda
     def _crear_izquierda(self):
-        izq = ctk.CTkFrame(self._cuerpo, fg_color="transparent")
+        # En ventanas chicas esta columna se baja con la rueda del mouse (la
+        # barra aparece solo entonces); así no se cortan las últimas filas.
+        izq = MarcoDesplazable(self._cuerpo, fg_color="transparent",
+                               corner_radius=0)      # sin margen extra: queda alineada
         izq.grid(row=0, column=0, sticky="nsew")
         ctk.CTkLabel(izq, text="Comparación con el periodo anterior", anchor="w",
                      font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")

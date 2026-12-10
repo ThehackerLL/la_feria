@@ -4,8 +4,9 @@ import customtkinter as ctk
 from app import config
 from app.interfaz import estilos as e
 from app.interfaz.dialogo_formulario import pedir_formulario
-from app.interfaz.componentes import (Alerta, Campo, CampoLista, Tabla,
-                                      TarjetaResumen, boton, confirmar)
+from app.interfaz.componentes import (Alerta, Campo, CampoLista,
+                                      MarcoDesplazable, Tabla, TarjetaResumen,
+                                      boton, confirmar)
 from app.interfaz.precio_mayor import CampoPrecioMayor
 from app.servicios import inventario
 from app.utilidades.formato import entero, moneda
@@ -110,38 +111,39 @@ class PantallaProductos(ctk.CTkFrame):
 
     # ------------------------------------------------------------- formulario
     def _crear_formulario(self):
-        panel = ctk.CTkFrame(self._cuerpo, width=360, border_width=1,
+        marco = ctk.CTkFrame(self._cuerpo, width=360, border_width=1,
                              border_color=e.COLOR_BORDE)
-        panel.grid(row=0, column=1, sticky="ns", padx=(e.MARGEN, 0))
-        panel.grid_propagate(False)
+        marco.grid(row=0, column=1, sticky="ns", padx=(e.MARGEN, 0))
+        marco.pack_propagate(False)
+        # «Quitar categoría» queda siempre abajo; los campos van en un marco que
+        # se baja con la rueda solo si la ventana es chica (si no, no hay barra).
+        boton(marco, "Quitar categoría", self.quitar_categoria, "secundario"
+              ).pack(side="bottom", fill="x", padx=16, pady=(4, 12))
+        panel = MarcoDesplazable(marco, fg_color="transparent")
+        panel.pack(fill="both", expand=True, padx=1, pady=(1, 0))
         panel.grid_columnconfigure((0, 1), weight=1, uniform="col")
-        panel.grid_rowconfigure(8, weight=1)    # empuja «Quitar categoría» al fondo
 
-        self._titulo_form = ctk.CTkLabel(
-            panel, text="", anchor="w",
-            font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold"))
-        self._titulo_form.grid(row=0, column=0, columnspan=2, sticky="ew",
-                               padx=16, pady=(14, 6))
-
-        # Arriba: cómo se escribe el precio por mayor (por unidad o por docena).
+        # Arriba, en una sola fila: el título y, a su costado, cómo se escribe
+        # el precio por mayor (por unidad o por docena).
         fila_modo = ctk.CTkFrame(panel, fg_color="transparent")
-        fila_modo.grid(row=1, column=0, columnspan=2, sticky="ew", padx=16,
-                       pady=(0, 4))
-        ctk.CTkLabel(fila_modo, text="El precio por mayor se escribe:", anchor="w",
-                     text_color=e.COLOR_TEXTO_SUAVE,
-                     font=ctk.CTkFont(size=e.TAM_PEQUENO)).pack(fill="x")
+        fila_modo.grid(row=0, column=0, columnspan=2, sticky="ew", padx=16,
+                       pady=(12, 6))
+        self._titulo_form = ctk.CTkLabel(
+            fila_modo, text="", anchor="w",
+            font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold"))
+        self._titulo_form.pack(side="left", padx=(0, 8))
         self.f_categoria = CampoLista(panel, "Categoría")
         self.f_categoria.grid(row=2, column=0, columnspan=2, sticky="ew",
-                              padx=16, pady=4)
+                              padx=16, pady=2)
         self.f_nombre = Campo(panel, "Producto")
         self.f_nombre.grid(row=3, column=0, columnspan=2, sticky="ew",
-                           padx=16, pady=4)
+                           padx=16, pady=2)
         self.f_costo = Campo(panel, "Costo", ayuda="0.00")
         self.f_unidad = Campo(panel, "Precio unidad", ayuda="0.00")
         # Precio por mayor: con botones «Por unidad / Por docena» y la cuenta
         # hecha debajo (ver interfaz/precio_mayor.py).
         self.f_mayor = CampoPrecioMayor(panel, ancho_texto=150,
-                                        botones_en=fila_modo)
+                                        botones_en=fila_modo, corto=True)
         self.f_mayor.vigilar(lambda: a_numero(self.f_costo.obtener()),
                              lambda: a_numero(self.f_unidad.obtener()))
         self.f_mayor.al_enter(self.guardar)
@@ -160,8 +162,14 @@ class PantallaProductos(ctk.CTkFrame):
         pares = [(self.f_stock, self.f_costo), (self.f_mayor, self.f_unidad),
                  (self.f_minimo, self.f_codigo)]
         for fila, (izq, der) in enumerate(pares, start=4):
-            izq.grid(row=fila, column=0, sticky="new", padx=(16, 6), pady=4)
-            der.grid(row=fila, column=1, sticky="new", padx=(6, 16), pady=4)
+            izq.grid(row=fila, column=0, sticky="new", padx=(16, 6), pady=2)
+            der.grid(row=fila, column=1, sticky="new", padx=(6, 16), pady=2)
+        # Títulos de las casillas más bajitos (pegados a su casilla): así todo
+        # el formulario entra sin barra aun con la ventana chica.
+        for campo in (self.f_categoria, self.f_nombre, self.f_stock, self.f_costo,
+                      self.f_unidad, self.f_minimo, self.f_codigo):
+            campo.winfo_children()[0].configure(height=18)
+        self.f_mayor._etiqueta.configure(height=18)
 
         self._campos = [self.f_nombre, self.f_costo, self.f_unidad,
                         self.f_stock]
@@ -176,7 +184,7 @@ class PantallaProductos(ctk.CTkFrame):
 
         botones = ctk.CTkFrame(panel, fg_color="transparent")
         botones.grid(row=7, column=0, columnspan=2, sticky="ew",
-                     padx=16, pady=(14, 0))
+                     padx=16, pady=(8, 2))
         boton(botones, "Guardar", self.guardar, "ok", ancho=110
               ).pack(side="left")
         boton(botones, "Nuevo", self.nuevo, "secundario", ancho=90
@@ -184,9 +192,6 @@ class PantallaProductos(ctk.CTkFrame):
         self._boton_quitar = boton(botones, "Quitar", self.quitar, "peligro",
                                    ancho=90)
         self._boton_quitar.pack(side="right")
-        boton(panel, "Quitar categoría", self.quitar_categoria, "secundario"
-              ).grid(row=8, column=0, columnspan=2, sticky="sew",
-                     padx=16, pady=(10, 14))
 
     @staticmethod
     def _ordenar_tab(cajas):

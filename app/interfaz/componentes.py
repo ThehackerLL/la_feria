@@ -115,10 +115,10 @@ class TarjetaResumen(ctk.CTkFrame):
         textos = ctk.CTkFrame(self, fg_color="transparent")
         # Margen a la derecha: así no tapa el borde redondeado de la tarjeta.
         textos.pack(side="left", fill="x", expand=True, padx=(0, 4), pady=3)
-        ctk.CTkLabel(textos, text=titulo, anchor="w",
+        ctk.CTkLabel(textos, text=titulo, anchor="w", height=18,
                      text_color=e.COLOR_TEXTO_SUAVE,
                      font=ctk.CTkFont(size=e.TAM_PEQUENO)
-                     ).pack(fill="x", padx=12, pady=(7, 0))
+                     ).pack(fill="x", padx=12, pady=(9, 0))
         self._valor = ctk.CTkLabel(textos, text=valor, anchor="w",
                                    font=ctk.CTkFont(size=e.TAM_CIFRA,
                                                     weight="bold"))
@@ -126,6 +126,30 @@ class TarjetaResumen(ctk.CTkFrame):
 
     def actualizar(self, valor, color=None):
         self._valor.configure(text=valor, text_color=color or e.COLOR_TEXTO)
+
+
+# ----------------------------------------------------- marco con desplazamiento
+class MarcoDesplazable(ctk.CTkScrollableFrame):
+    """Marco que se puede bajar con la rueda del mouse. Su barra aparece SOLO
+    si el contenido no entra (ventana chica); si entra, no se ve."""
+
+    def __init__(self, padre, **opciones):
+        super().__init__(padre, **opciones)
+        for parte in (self, self._parent_canvas):
+            parte.bind("<Configure>", lambda _ev: self._revisar_barra(), add="+")
+        self.after_idle(self._revisar_barra)
+
+    def _revisar_barra(self):
+        try:
+            barra, lienzo = self._scrollbar, self._parent_canvas
+        except AttributeError:
+            return
+        if self.winfo_reqheight() <= lienzo.winfo_height():
+            if barra.winfo_ismapped():
+                barra.grid_remove()
+            lienzo.yview_moveto(0)
+        elif not barra.winfo_ismapped():
+            barra.grid()
 
 
 # ------------------------------------------------------------------ tabla
@@ -174,6 +198,14 @@ class Tabla(ctk.CTkFrame):
                                  foreground=e.COLOR_PELIGRO)
         self.arbol.tag_configure("bueno", background=e.COLOR_OK_FONDO,
                                  foreground=e.COLOR_OK)
+
+    def solo_sus_filas(self):
+        """La barra de desplazamiento pide 200 px de alto: se acorta para que
+        una tabla corta mida solo sus filas (útil en paneles angostos)."""
+        for hijo in self.winfo_children():
+            if isinstance(hijo, ctk.CTkScrollbar):
+                hijo.configure(height=60)
+        return self
 
     def _mover_x(self, inicio, fin):
         """Muestra la barra horizontal solo cuando hay columnas fuera de vista."""
@@ -251,7 +283,7 @@ class Alerta(ctk.CTkFrame):
             self.after_cancel(self._pendiente)
             self._pendiente = None
         if segundos is None and tipo == "ok":
-            segundos = 5
+            segundos = 2.5
         if segundos:
             self._pendiente = self.after(int(segundos * 1000), self.ocultar)
 

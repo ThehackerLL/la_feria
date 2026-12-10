@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <g id="traces" fill="none" stroke="#1B2430" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="240.0,173.3 216.0,125.0 175.0,125.0"/>
+    <polyline points="272.0,173.3 296.0,125.0 337.0,125.0"/>
+    <polyline points="240.0,338.7 216.0,387.0 175.0,387.0"/>
+    <polyline points="272.0,338.7 296.0,387.0 337.0,387.0"/>
+    <polyline points="138.0,222.5 98.0,206.0 97.0,168.0"/>
+    <polyline points="374.0,222.5 414.0,206.0 415.0,168.0"/>
+    <polyline points="138.0,289.5 98.0,306.0 97.0,344.0"/>
+    <polyline points="374.0,289.5 414.0,306.0 415.0,344.0"/>
+  </g>
+  <g id="nodes" fill="none" stroke="#1FB5BF" stroke-width="17">
+    <circle cx="175" cy="125" r="16"/>
+    <circle cx="337" cy="125" r="16"/>
+    <circle cx="175" cy="387" r="16"/>
+    <circle cx="337" cy="387" r="16"/>
+    <circle cx="97" cy="168" r="16"/>
+    <circle cx="415" cy="168" r="16"/>
+    <circle cx="97" cy="344" r="16"/>
+    <circle cx="415" cy="344" r="16"/>
+  </g>
+  <g id="iris" fill="none" stroke="#1B2430" stroke-width="20">
+    <circle cx="256" cy="256" r="83"/>
+  </g>
+  <g id="pupil" fill="#1FB5BF">
+    <circle cx="256" cy="256" r="37.2"/>
+  </g>
+  <g id="outline" fill="none" stroke="#1B2430" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M113,256 A164.2,164.2 0 0,1 399,256 A164.2,164.2 0 0,1 113,256 Z"/>
+  </g>
+  <g id="eyelid" fill="none" stroke="#1B2430" stroke-width="20" stroke-linecap="round"/>
+</svg>

@@ -3,7 +3,8 @@
 Muestra cada intento (bien o mal) de ingresar al programa, de escribir una
 clave del programa (con la ventana donde lo hizo) y de usar la clave de
 recuperación, y además cada CAMBIO hecho en Configuración (quién creó un
-usuario, quién le quitó la clave a una pestaña...).
+usuario, quién le quitó la clave a una pestaña...) y lo delicado que hizo el
+vendedor en Ventas (quitar un producto, bajar un precio, dar descuento...).
 Arriba, cinco tarjetas del periodo elegido y, debajo, las
 «señales»: frases claras cuando algo parece un intento de averiguar una clave
 (muchos fallos, acertar tras fallar, probar varios lugares o usuarios, un
@@ -20,13 +21,13 @@ from app.utilidades.formato import entero
 
 _COLUMNAS = [
     ("fecha", "Fecha y hora", 135, "w"),
-    ("usuario", "Quién", 190, "w"),
-    ("lugar", "Dónde", 260, "w", True),
-    ("paso", "Qué pasó", 110, "w"),
-    ("nota", "Detalle", 230, "w"),
+    ("usuario", "Quién", 170, "w"),
+    ("lugar", "Dónde", 210, "w"),
+    ("paso", "Qué pasó", 95, "w"),
+    ("nota", "Detalle", 330, "w", True),     # la que se estira: se lee completa
 ]
 _PASO = {"acierto": "Entró", "fallo": "Falló", "bloqueado": "Bloqueado",
-         "alerta": "ALERTA", "cambio": "Cambio"}
+         "alerta": "ALERTA", "cambio": "Cambio", "accion": "Acción"}
 _MAX_SENALES = 3
 
 
@@ -127,7 +128,7 @@ class PantallaSeguridad(ctk.CTkFrame):
             (e.COLOR_PELIGRO if graves else e.COLOR_AVISO) if senales else None)
         self._dibujar_senales(senales)
         mostrar = [f for f in filas
-                   if f["resultado"] not in ("acierto", "cambio")] \
+                   if f["resultado"] not in ("acierto", "cambio", "accion")] \
             if self._solo_fallos.get() else filas
         self.tabla.cargar([
             (f["id"], (_fecha_hora(f["fecha"]), f["usuario"], f["lugar"],

@@ -10,6 +10,9 @@ persona. Si el cliente pide envío, «Envío» guarda los datos antes de cobrar 
 al cobrar queda en la pestaña Envíos, ligado a la venta. Atajos: F2 busca un
 producto, Enter cobra (con el buscador vacío o fuera de las casillas del
 producto) y Ctrl+Z quita una línea de la venta.
+Arriba, en la barra azul, se ve quién atiende y «Supervisión IA activa»:
+quitar un producto, bajar un precio, dar descuento o descartar una venta en
+espera queda anotado (servicios/vigilancia.py) y se le avisa al vendedor.
 """
 from datetime import datetime
 
@@ -25,7 +28,7 @@ from app.interfaz.dialogo_credito import fecha_corta, plan_credito
 from app.interfaz.indicadores_dia import FranjaIndicadores
 from app.interfaz.pantallas.envios import DialogoEnvio
 from app.servicios import (clientes, envios, inventario, paquetes, seguridad,
-                           ventas)
+                           ventas, vigilancia)
 from app.utilidades.formato import entero, moneda
 from app.utilidades.validaciones import a_entero, a_numero
 from app.servicios.escala import factor as tamano_programa
@@ -63,6 +66,7 @@ FILAS_LISTA, FILAS_LISTA_CORTA = 5, 2    # filas de la lista de productos
 ANCHO_PANEL = 520                       # ancho del panel de la izquierda
 ALTO_MINIMO_LISTA_COMPLETA = 700         # por debajo, la lista se acorta
 ABREVIATURA = {DOCENAS: "doc.", PAQUETES: "paq."}
+DESCUENTO_ESPERA_MS = 700                # tras dejar de teclear el descuento
 
 
 class _ConfirmarCobro(_Dialogo):
@@ -83,6 +87,7 @@ class _DialogoEspera(ctk.CTkToplevel):
     def __init__(self, padre, espera):
         super().__init__(padre)
         self.elegida = None            # posición de la venta a recuperar
+        self.aviso_registrado = None   # texto si se descartó alguna (queda anotado)
         self._espera = espera          # se modifica si se descarta alguna
         self.title("Ventas en espera")
         self.resizable(False, False)
@@ -154,7 +159,11 @@ class _DialogoEspera(ctk.CTkToplevel):
         if confirmar(self, "Descartar venta",
                      "Se borrará esta venta en espera. No se puede deshacer.",
                      texto_si="Descartar", peligro=True):
-            del self._espera[int(elegido)]
+            venta = self._espera.pop(int(elegido))
+            self.aviso_registrado = vigilancia.descarto_espera(
+                venta["cliente"].nombre if venta["cliente"] else clientes.PUBLICO_GENERAL,
+                sum(l["cantidad"] for l in venta["lineas"]),
+                sum(l["cantidad"] * l["precio"] for l in venta["lineas"]))
             if not self._espera:
                 self._cerrar()
             else:
@@ -655,7 +664,12 @@ class PantallaVentas(ctk.CTkFrame):
         iconos.dentro(self.f_descuento.caja, "Descuento", e.COLOR_TEXTO_SUAVE)
         self.f_descuento.grid(row=0, column=2, sticky="new", padx=12,
                               pady=14)
-        self.f_descuento.al_escribir(self._recalcular)
+        # Al escribir el descuento: se recalcula y, al dejar de teclear, el
+        # ojo de la supervisión dilata la pupila.
+        self.f_descuento.al_escribir(lambda: (self._recalcular(),
+                                              self._descuento_escrito()))
+        self._tarea_descuento = None
+        self._descuento_visto = 0
 
         # Columna 3: forma de pago
         self._separador_vertical(pie, 3)
@@ -876,6 +890,8 @@ class PantallaVentas(ctk.CTkFrame):
                 "tipo": tipo, "cantidad": cantidad, "precio": precio,
                 "detalle": detalle})
             indice = len(self._lineas) - 1
+        self._avisar_registro(vigilancia.bajo_precio(
+            p.nombre, ventas.precio_sugerido(p, tipo), precio))
         if precio < p.costo:
             self.alerta.mostrar(
                 f"Ojo: el precio de {p.nombre} está por debajo de su costo. "
@@ -905,10 +921,16 @@ class PantallaVentas(ctk.CTkFrame):
         elegido = self.tabla.seleccionado()
         if elegido is None:
             return
-        del self._lineas[int(elegido)]
+        quitada = self._lineas.pop(int(elegido))
+        self._anotar_quitada(quitada)
         self._dibujar_lineas()
         self._mostrar_elegido()
         self._seleccionar_linea()
+
+    def _anotar_quitada(self, linea):
+        self._avisar_registro(vigilancia.quito_producto(
+            linea["nombre"], linea["cantidad"], linea["precio"]), dilatar=True,
+            mirar_venta=True)
 
     def _quitar_con_atajo(self):
         """Ctrl+Z: quita la línea elegida; si no hay ninguna elegida, la
@@ -918,11 +940,10 @@ class PantallaVentas(ctk.CTkFrame):
         elegido = self.tabla.seleccionado()
         i = int(elegido) if elegido is not None else len(self._lineas) - 1
         quitada = self._lineas.pop(i)
+        self._anotar_quitada(quitada)
         self._dibujar_lineas()
         self._mostrar_elegido()
         self._seleccionar_linea()
-        self.alerta.mostrar(f"Se quitó de la venta: {quitada['nombre']}.", "error",
-                            segundos=4)
 
     # ------------------------------------------------------------------ envío
     def _mostrar_envio(self):
@@ -1008,6 +1029,7 @@ class PantallaVentas(ctk.CTkFrame):
         self._cliente = None
         self._envio = None
         self.f_descuento.limpiar()
+        self._descuento_visto = 0
         self._pago.set(ventas.FORMAS_PAGO[0])
         self._mostrar_cliente()
         self._mostrar_envio()
@@ -1059,7 +1081,9 @@ class PantallaVentas(ctk.CTkFrame):
             return
         con_envio = self._envio is not None
         fallo_envio = self._guardar_envio(resultado["numero"])
+        primero = self._lineas[0]["nombre"] if self._lineas else ""
         self._limpiar_venta()
+        self._venta_revisada(resultado, descuento, primero)
         self._franja.refrescar()
         # Ya está guardada: un mensaje que se quita solo, sin botón que confunda.
         mensaje = (f"Venta {resultado['numero']} registrada · Total "
@@ -1070,7 +1094,7 @@ class PantallaVentas(ctk.CTkFrame):
                 "Regístralo en la pestaña Envíos.", "aviso", segundos=12)
         else:
             self.alerta.mostrar(mensaje + (" · envío registrado" if con_envio
-                                           else ""), "ok", segundos=6)
+                                           else ""), "ok", segundos=2.5)
         if resultado["stock_bajo"]:
             lineas = ["Stock bajo:"]
             for p in resultado["stock_bajo"]:
@@ -1079,6 +1103,47 @@ class PantallaVentas(ctk.CTkFrame):
                 lineas.append(f"• {p['nombre']}: {cuando}")
             aviso(self, "Stock bajo", "\n".join(lineas))
         self.f_buscar.foco()
+
+    def _venta_revisada(self, resultado, descuento, primero):
+        """Después de guardar: «Registrado: Vendiste: «…»» con el primer
+        producto; si hubo descuento, «Venta revisada ✓ · descuento registrado»
+        (y el descuento queda anotado)."""
+        texto = vigilancia.descuento(resultado["numero"], descuento,
+                                     resultado["total"])
+        self._avisar_registro(texto or vigilancia.vendio(primero), "ok",
+                              dilatar=True)
+
+    def _senal(self):
+        return getattr(self.winfo_toplevel(), "supervision", None)
+
+    def _avisar_registro(self, texto, tipo="error", dilatar=False,
+                         mirar_venta=False):
+        """Lo muestra un momento en «Supervisión IA activa» (barra de arriba).
+        dilatar=True: además la pupila del ojo se dilata (cobrar y quitar);
+        mirar_venta=True: y el ojo mira hacia la venta (quitar)."""
+        senal = self._senal()
+        if senal is not None:
+            senal.avisar(texto, tipo, dilatar, mirar_venta)
+
+    def _descuento_escrito(self):
+        """Al escribir un descuento, cuando deja de teclear un momento, la
+        pupila del ojo se dilata (una vez por cada monto nuevo)."""
+        if self._tarea_descuento is not None:
+            self.after_cancel(self._tarea_descuento)
+        self._tarea_descuento = self.after(DESCUENTO_ESPERA_MS,
+                                           self._reaccionar_descuento)
+
+    def _reaccionar_descuento(self):
+        self._tarea_descuento = None
+        try:
+            monto = a_numero(self.f_descuento.obtener(), "Descuento")
+        except ValueError:
+            return
+        if monto > 0 and monto != self._descuento_visto:
+            senal = self._senal()
+            if senal is not None:
+                senal.reaccionar(mirar_venta=True)
+        self._descuento_visto = monto
 
     def _confirmar_cobro(self, mensaje):
         """True si el usuario confirma el cobro (Cobrar o Enter)."""
@@ -1128,7 +1193,9 @@ class PantallaVentas(ctk.CTkFrame):
             return
         con_envio = self._envio is not None
         fallo_envio = self._guardar_envio(resultado["numero"])
+        primero = self._lineas[0]["nombre"] if self._lineas else ""
         self._limpiar_venta()
+        self._venta_revisada(resultado, descuento, primero)
         self.alerta.ocultar()
         credito = resultado["credito"]
         lineas = [f"Cliente: {resultado['cliente']}",
@@ -1207,6 +1274,7 @@ class PantallaVentas(ctk.CTkFrame):
         dialogo = _DialogoEspera(self, self._espera)
         self.wait_window(dialogo)
         self._actualizar_espera()
+        self._avisar_registro(dialogo.aviso_registrado)
         if dialogo.elegida is None:
             return
         actual = self._estado_actual() if self._lineas else None

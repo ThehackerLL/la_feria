@@ -14,14 +14,14 @@ from app.utilidades.formato import entero, moneda
 
 # Nombre y Dirección se estiran juntas cuando la ventana es ancha.
 COLUMNAS = [
-    ("puesto", "Puesto", 65, "center"),
-    ("nombre", "Nombre", 150, "w", True),
-    ("direccion", "Dirección", 130, "w", True),
-    ("dni", "DNI", 80, "w"),
-    ("telefono", "Teléfono", 95, "w"),
-    ("compras", "Compras", 70, "e"),
-    ("total", "Total comprado", 110, "e"),
-    ("ultima", "Última compra", 105, "e"),
+    ("puesto", "Puesto", 62, "center"),
+    ("nombre", "Nombre", 140, "w", True),
+    ("direccion", "Dirección", 110, "w", True),
+    ("dni", "DNI", 78, "w"),
+    ("telefono", "Teléfono", 92, "w"),
+    ("compras", "Compras", 78, "e"),
+    ("total", "Total comprado", 126, "e"),
+    ("ultima", "Última compra", 120, "e"),
 ]
 
 

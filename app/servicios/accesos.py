@@ -6,7 +6,9 @@ Se anota TODO intento de:
   cambios de Configuración...),
 - usar la clave de recuperación.
 También guarda los CAMBIOS hechos en Configuración (usuarios, claves, nombre de
-la tienda, respaldos...) y las alertas del propio programa (por ejemplo, que la
+la tienda, respaldos...), lo delicado que hace el vendedor en Ventas (quitar
+un producto, bajar un precio, dar descuento...; ver vigilancia.py) y las
+alertas del propio programa (por ejemplo, que la
 base de datos fue devuelta a una versión anterior; ver integridad.py).
 Tanto los aciertos como los fallos (y los intentos hechos mientras el programa
 estaba bloqueado por tantos fallos).
@@ -28,8 +30,9 @@ from app.servicios.inventario import _usar
 
 PERIODOS = ("hoy", "7 días", "este mes", "todas")
 LIMITE = 5000
-TIPOS = ("ingreso", "dueno", "recuperacion", "sistema", "cambio")
-RESULTADOS = ("acierto", "fallo", "bloqueado", "alerta", "cambio")
+TIPOS = ("ingreso", "dueno", "recuperacion", "sistema", "cambio", "caja")
+RESULTADOS = ("acierto", "fallo", "bloqueado", "alerta", "cambio", "accion")
+NO_SON_CLAVES = ("sistema", "cambio", "caja")   # tipos que no son intentos de clave
 
 # Señales: cuándo avisar.
 FALLOS_AVISO = 3                 # fallos seguidos que ya preocupan
@@ -181,8 +184,8 @@ def _veces(n):
 def totales(filas):
     """{'fallos', 'aciertos', 'bloqueados', 'cambios', 'personas'}: lo que muestran las
     tarjetas. «personas» son los usuarios distintos con algún fallo."""
-    fallos = [f for f in filas if f["resultado"] not in ("acierto", "cambio")
-              and f["tipo"] not in ("sistema", "cambio")]
+    fallos = [f for f in filas if f["resultado"] not in ("acierto", "cambio", "accion")
+              and f["tipo"] not in NO_SON_CLAVES]
     return {
         "fallos": sum(1 for f in filas if f["resultado"] == "fallo"),
         "aciertos": sum(1 for f in filas if f["resultado"] == "acierto"),
@@ -204,7 +207,7 @@ def analizar(filas):
     for f in orden:
         f["color"] = {"fallo": "aviso", "bloqueado": "peligro",
                       "alerta": "peligro"}.get(f["resultado"], "")
-        f["nota"] = f["detalle"] if f["resultado"] == "cambio" else ""
+        f["nota"] = f["detalle"] if f["resultado"] in ("cambio", "accion") else ""
         if f["resultado"] == "alerta":
             f["nota"] = f["detalle"].split("] ", 1)[-1]
     senales = []
@@ -232,7 +235,7 @@ def analizar(filas):
     # 1) Acertó la contraseña después de varios fallos seguidos.
     rachas = {}                                  # clave -> [fallos, última hora]
     for f in orden:
-        if f["tipo"] in ("sistema", "cambio"):
+        if f["tipo"] in NO_SON_CLAVES:
             continue
         k, hora = _clave(f), _hora(f["fecha"])
         n, ultima = rachas.get(k, (0, None))
@@ -324,7 +327,7 @@ def analizar(filas):
     # 6) Intentos fuera de horario.
     fuera = {}
     for f in orden:
-        if f["tipo"] in ("sistema", "cambio"):
+        if f["tipo"] in NO_SON_CLAVES:
             continue
         if not HORA_ABRE <= int(f["fecha"][11:13]) < HORA_CIERRA:
             fuera.setdefault(_dia(f), []).append(f)

@@ -210,6 +210,7 @@ class PantallaCompras(ctk.CTkFrame):
         # unidad, por docena o por paquete, según «Llegó en»).
         self.f_mayor = Campo(panel, "Precio por mayor por unidad", ayuda="0.00")
         self._mayor_exacto = self._mayor_texto = None   # el del producto elegido
+        self._costo_exacto = self._costo_texto = None   # (por unidad, y lo que se ve)
         pares = [(self.f_cantidad, self.f_costo), (self.f_unidad, self.f_mayor)]
         for fila, (izq, der) in enumerate(pares, start=6):
             izq.grid(row=fila, column=0, sticky="new", padx=(16, 6), pady=2)
@@ -228,6 +229,10 @@ class PantallaCompras(ctk.CTkFrame):
             campo.al_enter(self._agregar)
         for campo in (self.f_cantidad, self.f_costo, self.f_tamano):
             campo.al_escribir(self._actualizar_conversion)
+        # Si cambian las unidades por paquete, el costo y el precio por mayor del
+        # producto elegido se vuelven a escribir por paquete.
+        self.f_tamano.caja.bind("<KeyRelease>", lambda _ev: self._mostrar_por_envase(),
+                                add="+")
         self.f_nombre.al_escribir(self._al_escribir)
         self.f_codigo.al_escribir(self._al_escribir)
 
@@ -248,6 +253,7 @@ class PantallaCompras(ctk.CTkFrame):
         self._estado.configure(text="")
         self._estado.grid_remove()
         self._mayor_exacto = self._mayor_texto = None
+        self._costo_exacto = self._costo_texto = None
         self._tamano_de = None
         if self._modo.get() == PAQUETES:        # cada producto trae el suyo
             self.f_tamano.poner(TAMANO_PAQUETE)
@@ -286,23 +292,33 @@ class PantallaCompras(ctk.CTkFrame):
             self.f_tamano.grid()
         else:
             self.f_tamano.grid_remove()
-        self._mostrar_mayor()
+        self._mostrar_por_envase()
         self._actualizar_conversion()
 
-    def _mostrar_mayor(self, forzar=False):
-        """Si hay un producto elegido y su precio por mayor no se tocó, lo
-        escribe como corresponde a «Llegó en» (por unidad, docena o paquete)."""
-        if self._mayor_exacto is None:
-            return
-        if not forzar and self.f_mayor.obtener() != (self._mayor_texto or ""):
-            return                               # el usuario escribió otro precio
+    def _mostrar_por_envase(self, forzar=False):
+        """Si hay un producto elegido, escribe su costo y su precio por mayor
+        como corresponde a «Llegó en» (por unidad, por docena o por paquete).
+        Un número que el usuario ya cambió a mano no se toca."""
+        self._costo_texto = self._escribir_por_envase(
+            self.f_costo, self._costo_exacto, self._costo_texto, forzar)
+        self._mayor_texto = self._escribir_por_envase(
+            self.f_mayor, self._mayor_exacto, self._mayor_texto, forzar)
+
+    def _escribir_por_envase(self, campo, exacto, visto, forzar):
+        if exacto is None:
+            return visto
+        if not forzar and campo.obtener() != (visto or ""):
+            return visto                          # lo escribió el usuario
         try:
             tamano = self._tamano()
         except ValueError:
-            return
-        self._mayor_texto = (self._texto_numero(self._mayor_exacto * tamano)
-                             if self._mayor_exacto else "")
-        self.f_mayor.poner(self._mayor_texto)
+            return visto
+        texto = self._texto_numero(exacto * tamano) if exacto else ""
+        campo.poner(texto)
+        return texto
+
+    def _mostrar_mayor(self, forzar=False):
+        self._mostrar_por_envase(forzar)
 
     def _paquete_guardado(self):
         """Unidades por paquete que ya se anotaron del producto escrito, o None."""
@@ -425,11 +441,11 @@ class PantallaCompras(ctk.CTkFrame):
         self.f_nombre.poner(producto.nombre)
         self.f_codigo.poner(producto.codigo)
         self.f_categoria.poner(producto.categoria)
-        if self._modo.get() == UNIDADES:      # con paquetes, el costo es por paquete
-            self.f_costo.poner(self._texto_numero(producto.costo))
+        # Costo y precio por mayor: por unidad, docena o paquete según «Llegó en»
+        self._costo_exacto = producto.costo
         self.f_unidad.poner(self._texto_numero(producto.precio_unidad))
         self._mayor_exacto = producto.precio_mayor
-        self._mostrar_mayor(forzar=True)
+        self._mostrar_por_envase(forzar=True)
         self._actualizar_estado()
         self.f_cantidad.foco()
 
@@ -526,6 +542,9 @@ class PantallaCompras(ctk.CTkFrame):
             # Costo por unidad exacto (100 por 12 = 8.3333…): así el total de la
             # compra coincide con lo que se paga.
             costo = costo_escrito / tamano
+            if (self._costo_exacto is not None
+                    and self.f_costo.obtener() == self._costo_texto):
+                costo = self._costo_exacto              # el del producto, exacto
             unidad = a_numero(self.f_unidad.obtener(), "Precio unidad")
             texto_mayor = self.f_mayor.obtener()
             if self._mayor_exacto is not None and texto_mayor == self._mayor_texto:
@@ -553,8 +572,6 @@ class PantallaCompras(ctk.CTkFrame):
                 conocido["codigo"], conocido["nombre"], "suma")
             if costo <= 0:
                 costo = conocido["costo"]       # costo vacío: usa el actual
-            elif modo == UNIDADES and costo_escrito == round(conocido["costo"], 2):
-                costo = conocido["costo"]       # el mismo de siempre, exacto
         self._lineas.append({
             "codigo": linea_codigo, "nombre": linea_nombre,
             "categoria": self.f_categoria.obtener(),

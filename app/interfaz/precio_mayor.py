@@ -40,7 +40,10 @@ class CampoPrecioMayor(ctk.CTkFrame):
         # Dos botones anchos con icono: el elegido en azul, el otro en gris.
         marco = ctk.CTkFrame(botones_en if botones_en is not None else self,
                              fg_color="transparent")
-        marco.pack(fill="x", pady=(2, 4))
+        if botones_en is not None:              # al costado de un título
+            marco.pack(side="right")
+        else:
+            marco.pack(fill="x", pady=(2, 4))
         marco.grid_columnconfigure((0, 1), weight=1, uniform="modo")
         self._botones, self._iconos = {}, {}
         for col, m in enumerate((inventario.POR_UNIDAD, inventario.POR_DOCENA)):
@@ -48,7 +51,7 @@ class CampoPrecioMayor(ctk.CTkFrame):
                                iconos.icono(_TEXTO[m], e.COLOR_TEXTO, tamano=18))
             b = ctk.CTkButton(
                 marco, text=_TEXTO[m].split()[-1].capitalize() if corto else _TEXTO[m],
-                height=34, compound="left",
+                height=34, compound="left", width=88 if corto else 140,
                 font=ctk.CTkFont(size=e.TAM_PEQUENO + 1, weight="bold"),
                 command=lambda t=_TEXTO[m]: self._cambio_modo(t))
             b.grid(row=0, column=col, sticky="ew",
@@ -62,6 +65,7 @@ class CampoPrecioMayor(ctk.CTkFrame):
         self.caja.pack(fill="x", pady=(2, 0))
         self.caja.bind("<KeyRelease>", lambda _ev: self.revisar())
         self._ayuda = ctk.CTkLabel(self, text="", anchor="w", justify="left",
+                                   height=18,           # una línea: sin espacio de más
                                    wraplength=ancho_texto,
                                    font=ctk.CTkFont(size=e.TAM_PEQUENO,
                                                     weight="bold"))

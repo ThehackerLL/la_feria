@@ -7,10 +7,11 @@ import customtkinter as ctk
 from app import config
 from app.interfaz import clave_dueno, estilos as e, iconos
 from app.interfaz.componentes import _Dialogo, aviso, confirmar
-from app.servicios import (creditos, escala, integridad, pestanas, respaldos, seguridad,
+from app.servicios import (creditos, escala, integridad, pestanas, respaldos,
                            tienda)
 from app.utilidades.formato import moneda
 from app.interfaz.icono import poner_icono
+from app.interfaz.supervision import SenalSupervision
 
 # (nombre en la pestaña, módulo, clase, etapa en que se construye)
 # Una pantalla solo aparece cuando su archivo ya tiene la clase escrita.
@@ -96,8 +97,9 @@ class VentanaPrincipal(ctk.CTk):
 
     # ------------------------------------------------------------- encabezado
     def _crear_encabezado(self):
-        """Barra azul en dos filas: arriba el nombre de la tienda, la fecha, el
-        usuario y «Cerrar sesión»; abajo las pestañas con su icono. (En una sola
+        """Barra azul en dos filas: arriba el nombre de la tienda con la fecha,
+        y a la derecha quién atiende, «Supervisión IA activa» (ver
+        interfaz/supervision.py) y «Cerrar sesión»; abajo las pestañas con su icono. (En una sola
         fila no cabían en una pantalla de 1280 de ancho.)"""
         barra = ctk.CTkFrame(self, corner_radius=0, fg_color=e.COLOR_BARRA,
                              border_width=0)
@@ -113,6 +115,10 @@ class VentanaPrincipal(ctk.CTk):
             arriba, text=tienda.nombre(), text_color=e.COLOR_BARRA_TEXTO,
             font=ctk.CTkFont(size=e.TAM_TITULO, weight="bold"))
         self._lbl_tienda.pack(side="left")
+        hoy = date.today()
+        ctk.CTkLabel(arriba, text=f"{hoy.day} de {_MESES[hoy.month - 1]} de {hoy.year}",
+                     text_color=e.COLOR_BARRA_TEXTO_SUAVE
+                     ).pack(side="left", padx=(16, 0))
         ctk.CTkButton(
             arriba, text="Cerrar sesión", width=0, height=30,
             fg_color=e.COLOR_NEUTRO, hover_color=e.COLOR_NEUTRO_HOVER,
@@ -120,14 +126,10 @@ class VentanaPrincipal(ctk.CTk):
             image=iconos.icono("Cerrar sesión", e.COLOR_TEXTO), compound="left",
             command=lambda: self._cerrar(cerrar_sesion=True)
         ).pack(side="right")
-        ctk.CTkLabel(arriba, text=f"Usuario: {seguridad.nombre_usuario()}",
-                     text_color=e.COLOR_BARRA_TEXTO,
-                     font=ctk.CTkFont(weight="bold")
-                     ).pack(side="right", padx=(0, 16))
-        hoy = date.today()
-        ctk.CTkLabel(arriba, text=f"{hoy.day} de {_MESES[hoy.month - 1]} de {hoy.year}",
-                     text_color=e.COLOR_BARRA_TEXTO_SUAVE
-                     ).pack(side="right", padx=(0, 16))
+        # «Atendiendo: <usuario> · hora» y «Supervisión IA activa»: Ventas le
+        # pide que avise lo que queda registrado (self.supervision.avisar).
+        self.supervision = SenalSupervision(arriba)
+        self.supervision.pack(side="right", padx=(0, 12))
 
         for nombre, *_ in PESTANAS:
             # Dos colores del icono: claro sobre la barra azul y azul cuando

@@ -10,8 +10,8 @@ realizadas» (qué productos se le han comprado).
 import customtkinter as ctk
 
 from app.interfaz import estilos as e, iconos
-from app.interfaz.componentes import (Alerta, Campo, Tabla, TarjetaResumen,
-                                      aviso, boton, confirmar)
+from app.interfaz.componentes import (Alerta, Campo, MarcoDesplazable, Tabla,
+                                      TarjetaResumen, aviso, boton, confirmar)
 from app.interfaz.dialogo_credito import fecha_corta
 from app.interfaz.dialogo_proveedor import (crear_proveedor_nuevo,
                                             editar_proveedor)
@@ -166,7 +166,7 @@ class PantallaProveedores(ctk.CTkFrame):
 
     # ---------------------------------------------------------------- detalle
     def _crear_detalle(self):
-        panel = ctk.CTkScrollableFrame(
+        panel = MarcoDesplazable(
             self._cuerpo, width=ANCHO_DETALLE, fg_color=e.COLOR_TARJETA,
             border_width=1, border_color=e.COLOR_BORDE)
         panel.grid(row=0, column=1, sticky="ns", padx=(e.MARGEN, 0))
@@ -222,14 +222,14 @@ class PantallaProveedores(ctk.CTkFrame):
         ctk.CTkLabel(self._con_deuda, text="Compras a crédito que debes",
                      anchor="w", font=ctk.CTkFont(weight="bold")
                      ).pack(fill="x", padx=8, pady=(0, 2))
-        self.t_deudas = Tabla(self._con_deuda, COLUMNAS_DEUDAS, alto=3)
+        self.t_deudas = Tabla(self._con_deuda, COLUMNAS_DEUDAS, alto=3).solo_sus_filas()
         self.t_deudas.pack(fill="x", padx=8)
         self.t_deudas.al_elegir(lambda id_: self._mostrar_compra(int(id_)))
 
         self._sub = ctk.CTkLabel(self._con_deuda, text="", anchor="w",
                                  text_color=e.COLOR_TEXTO_SUAVE)
         self._sub.pack(fill="x", padx=8, pady=(10, 2))
-        self.t_cuotas = Tabla(self._con_deuda, COLUMNAS_CUOTAS, alto=4)
+        self.t_cuotas = Tabla(self._con_deuda, COLUMNAS_CUOTAS, alto=4).solo_sus_filas()
         self.t_cuotas.arbol.tag_configure(
             "ok", background=e.COLOR_OK_FONDO, foreground=e.COLOR_OK)
         self.t_cuotas.pack(fill="x", padx=8)
@@ -260,7 +260,7 @@ class PantallaProveedores(ctk.CTkFrame):
         ctk.CTkLabel(self._con_deuda, text="Pagos hechos", anchor="w",
                      font=ctk.CTkFont(weight="bold")
                      ).pack(fill="x", padx=8, pady=(12, 2))
-        self.t_pagos = Tabla(self._con_deuda, COLUMNAS_PAGOS, alto=3)
+        self.t_pagos = Tabla(self._con_deuda, COLUMNAS_PAGOS, alto=3).solo_sus_filas()
         self.t_pagos.pack(fill="x", padx=8, pady=(0, 8))
 
     def _crear_vista_compras(self):

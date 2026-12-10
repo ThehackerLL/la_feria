@@ -141,10 +141,47 @@ def buscar_existente(codigo="", nombre="", incluir_inactivos=True, con=None):
     return None
 
 
+# Palabras de enlace que no ayudan a encontrar nada («pantalón DE bebé»)
+_PALABRAS_VACIAS = {"de", "del", "la", "las", "el", "los", "y"}
+
+
+def _piezas(texto):
+    """Las palabras de un texto ya normalizado, separando también los guiones
+    («2-4 años» -> «2», «4», «anos»)."""
+    return re.findall(r"[a-z0-9ñ]+", texto)
+
+
+def coincide(texto, producto):
+    """True si lo escrito encuentra a este producto. Reglas:
+    - cada palabra escrita tiene que encontrarse (en cualquier orden);
+    - un NÚMERO tiene que ser un número completo del nombre o la categoría:
+      «0» encuentra «talla 0», pero no el 0 de «talla 10» ni los del código;
+    - una palabra encuentra las palabras que EMPIEZAN así: «pantal» encuentra
+      «Pantalón», «bebe» encuentra «bebé» (no trozos del medio);
+    - el código se encuentra escribiéndolo («PAN-016», «pan-01»…);
+    - «de», «la», «el»… no cuentan."""
+    escrito = [w for w in normalizar(texto).split() if w not in _PALABRAS_VACIAS]
+    codigo = normalizar(producto.codigo)
+    palabras = _piezas(normalizar(f"{producto.nombre} {producto.categoria}"))
+    numeros = {int(w) for w in palabras if w.isdigit()}
+    letras = [w for w in palabras if not w.isdigit()] + _piezas(codigo)
+
+    def encuentra(pieza):
+        if pieza.isdigit():
+            return int(pieza) in numeros
+        return any(w.startswith(pieza) for w in letras)
+
+    for palabra in escrito:
+        if codigo.startswith(palabra) and any(c.isdigit() for c in palabra):
+            continue                       # escribió el código (o su comienzo)
+        piezas = _piezas(palabra)
+        if not piezas or not all(encuentra(p) for p in piezas):
+            return False
+    return True
+
+
 def buscar_productos(texto="", solo_bajo_stock=False, con=None):
-    """Lista productos activos. Cada palabra escrita debe aparecer en el
-    código, el nombre o la categoría (en cualquier orden)."""
-    palabras = normalizar(texto).split()
+    """Lista productos activos que coinciden con lo escrito (ver coincide())."""
     with _usar(con) as c:
         filas = c.execute(f"SELECT {COLUMNAS} FROM productos WHERE activo = 1 "
                           "ORDER BY categoria, codigo").fetchall()
@@ -153,8 +190,7 @@ def buscar_productos(texto="", solo_bajo_stock=False, con=None):
         p = _a_producto(fila)
         if solo_bajo_stock and not p.bajo_stock:
             continue
-        campos = normalizar(f"{p.codigo} {p.nombre} {p.categoria}")
-        if all(palabra in campos for palabra in palabras):
+        if coincide(texto, p):
             resultado.append(p)
     return resultado
 
