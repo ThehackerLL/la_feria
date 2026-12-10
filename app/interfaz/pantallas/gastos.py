@@ -18,7 +18,7 @@ bolsas, transporte…).
 """
 import customtkinter as ctk
 
-from app.interfaz import estilos as e
+from app.interfaz import estilos as e, iconos
 from app.interfaz.clave_dueno import DialogoClaveDueno
 from app.interfaz.componentes import (Alerta, Campo, CampoLista, Tabla,
                                       TarjetaResumen, _Dialogo, boton)
@@ -251,6 +251,7 @@ class PantallaGastos(ctk.CTkFrame):
             b.configure(fg_color=e.COLOR_PRIMARIO if activo else e.COLOR_NEUTRO,
                         hover_color=e.COLOR_PRIMARIO_HOVER if activo else e.COLOR_NEUTRO_HOVER,
                         text_color="#FFFFFF" if activo else e.COLOR_TEXTO)
+            iconos.periodo(b, clave, activo)
         self._estado_caja()
         self._cargar_sugerencias()
         self._filas = gastos.listar(self._periodo)

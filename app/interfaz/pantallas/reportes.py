@@ -211,6 +211,7 @@ class PantallaReportes(ctk.CTkFrame):
             b.configure(fg_color=e.COLOR_PRIMARIO if activo else e.COLOR_NEUTRO,
                         hover_color=e.COLOR_PRIMARIO_HOVER if activo else e.COLOR_NEUTRO_HOVER,
                         text_color="#FFFFFF" if activo else e.COLOR_TEXTO)
+            iconos.periodo(b, clave, activo)
         self._b_ojo.configure(text="Ocultar ganancia" if self._ver_ganancia
                               else "Mostrar ganancia")
         self._rango.configure(

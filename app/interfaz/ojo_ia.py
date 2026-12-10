@@ -215,23 +215,23 @@ _D = PUPILA_DILATADA
 _VENTA_X, _VENTA_Y = -0.75, 2.0
 _DILATAR_MIRANDO = [
     (0.00, 0, 0, 0, 0, _P),
-    (0.20, 0, _VENTA_X, _VENTA_Y, 0, _D),   # se dilata y mira la venta
-    (0.40, 0, _VENTA_X, _VENTA_Y, 0, _D),   # se queda así 0.2 segundos
-    (0.90, 0, 0, 0, 0, _P),                 # vuelve a mirarte y a su tamaño
-    (0.99, 0.55, 0, 0, 0, _P),              # y parpadea una vez
-    (1.06, 1.00, 0, 0, 0, _P),
-    (1.15, 0.50, 0, 0, 0, _P),
-    (1.25, 0, 0, 0, 0, _P),
+    (0.60, 0, _VENTA_X, _VENTA_Y, 0, _D),   # se dilata (0.6 s) y mira la venta
+    (0.65, 0, _VENTA_X, _VENTA_Y, 0, _D),   # se queda así 0.05 segundos
+    (1.05, 0, 0, 0, 0, _P),                 # vuelve a mirarte y a su tamaño
+    (1.14, 0.55, 0, 0, 0, _P),              # y parpadea una vez
+    (1.21, 1.00, 0, 0, 0, _P),
+    (1.30, 0.50, 0, 0, 0, _P),
+    (1.40, 0, 0, 0, 0, _P),
 ]
 _DILATAR = [                     # solo la pupila: se abre rápido y vuelve
     (0.00, 0, 0, 0, 0, _P),
-    (0.20, 0, 0, 0, 0, _D),      # se dilata en 0.2 segundos
-    (0.40, 0, 0, 0, 0, _D),      # se queda dilatada 0.2 segundos
-    (0.90, 0, 0, 0, 0, _P),      # y vuelve a su tamaño en 0.5 segundos
-    (0.99, 0.55, 0, 0, 0, _P),   # después parpadea una vez (cierra y abre)
-    (1.06, 1.00, 0, 0, 0, _P),
-    (1.15, 0.50, 0, 0, 0, _P),
-    (1.25, 0, 0, 0, 0, _P),
+    (0.60, 0, 0, 0, 0, _D),      # se dilata en 0.6 segundos
+    (0.65, 0, 0, 0, 0, _D),      # se queda dilatada 0.05 segundos
+    (1.05, 0, 0, 0, 0, _P),      # y vuelve a su tamaño en 0.4 segundos
+    (1.14, 0.55, 0, 0, 0, _P),   # después parpadea una vez (cierra y abre)
+    (1.21, 1.00, 0, 0, 0, _P),
+    (1.30, 0.50, 0, 0, 0, _P),
+    (1.40, 0, 0, 0, 0, _P),
 ]
 CUADROS_POR_SEGUNDO = 20
 _NOMBRES = ("parpado", "mira_x", "mira_y", "giro", "pupila")
@@ -267,7 +267,7 @@ def parpadeo():
 
 
 def dilatar(mirar_venta=False):
-    """La reacción (1.25 s): la pupila se dilata y vuelve, y el ojo parpadea.
+    """La reacción (1.4 s): la pupila se dilata y vuelve, y el ojo parpadea.
     mirar_venta=True: mientras tanto mira hacia la venta y vuelve a mirarte."""
     return _armar(_DILATAR_MIRANDO if mirar_venta else _DILATAR)
 

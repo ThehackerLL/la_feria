@@ -90,6 +90,7 @@ class PantallaMovimiento(ctk.CTkFrame):
             b.configure(fg_color=e.COLOR_PRIMARIO if activo else e.COLOR_NEUTRO,
                         hover_color=e.COLOR_PRIMARIO_HOVER if activo else e.COLOR_NEUTRO_HOVER,
                         text_color="#FFFFFF" if activo else e.COLOR_TEXTO)
+            iconos.periodo(b, clave, activo)
         self._b_ojo.configure(text="Ocultar costos" if self._ver_costos
                               else "Mostrar costos")
         # En un solo día no se puede saber qué está parado: no hay «últimos».

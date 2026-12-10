@@ -22,6 +22,14 @@ _LIENZO = 64          # se dibuja grande y CustomTkinter lo achica (se ve nítid
 
 # Código del dibujo en la fuente de Windows, por pestaña.
 GLIFOS = {
+    # Botones de periodo (Gastos, Huella digital, Reportes, Movimiento)
+    "periodo hoy": 0xE8BF,       # calendario de un día
+    "periodo 7 días": 0xE8C0,    # calendario por semanas
+    "periodo semana": 0xE8C0,
+    "periodo este mes": 0xE787,  # calendario del mes
+    "periodo mes": 0xE787,
+    "periodo año": 0xEC92,       # calendario con reloj (tiempo largo)
+    "periodo todas": 0xE81C,     # historial completo
     "Ventas": 0xE7BF,            # carrito
     "Gastos": 0xE8C7,            # tarjeta / dinero que sale
     "Compras": 0xE719,           # bolsa de compras
@@ -101,8 +109,9 @@ GLIFOS = {
 ACCIONES = (
     ("cerrar sesión", 0xF3B1),
     ("cerrar caja", 0xE72E), ("cerrar ese día", 0xE72E), ("cerrar sin contar", 0xE72E),
+    ("aceptar proveedor", 0xE930),   # ✓ dentro de un círculo
     ("aceptar", 0xE73E), ("sí,", 0xE73E), ("usar", 0xE73E),
-    ("crear y continuar", 0xE72A), ("continuar", 0xE72A), ("ingresar", 0xE72A),
+    ("crear y continuar", 0xE72A), ("continuar", 0xE72A),
     ("guardar", 0xE74E),
     ("nueva clave", 0xE8D7), ("crear clave", 0xE8D7), ("crear la clave", 0xE8D7),
     ("clave de stock", 0xE8D7), ("contraseña", 0xE8D7),
@@ -118,20 +127,26 @@ ACCIONES = (
     ("respaldar", 0xE753),
     ("abrir carpeta", 0xE8B7), ("elegir carpeta", 0xE8B7),
     ("abrir caja", 0xE785), ("abrir", 0xE785), ("entrar", 0xE785),
-    ("elegir cliente", 0xE77B), ("aceptar proveedor", 0xE73E),
+    ("elegir cliente", 0xE77B),
     ("editar", 0xE70F), ("anotar", 0xE70F),
     ("pagar", 0xE8C7), ("a crédito", 0xE8C7), ("ver créditos", 0xE8C7),
     ("registrar compra", 0xE719),
     ("exportar", 0xE9F9),
     ("enviar", 0xE724),
     ("nombres", 0xE8FD),
-    ("olvidé", 0xE9CE),
     ("copiar", 0xE8C8),
     ("unir", 0xE71B),
     ("ver historial", 0xE81C), ("ver ganancia", 0xE890),
     ("mostrar", 0xE890), ("ocultar", 0xE890),
     ("poner en espera", 0xE823), ("en espera", 0xE823), ("más tarde", 0xE823),
 )
+
+
+def periodo(boton, clave, activo):
+    """Icono de un botón de periodo (Hoy, 7 días, Mes…): blanco si está
+    elegido, oscuro si no (igual que su texto)."""
+    from app.interfaz import estilos as e
+    marcar(boton, f"periodo {clave}", "#FFFFFF" if activo else e.COLOR_TEXTO)
 
 
 def marcar(boton, nombre, color, tamano=18):

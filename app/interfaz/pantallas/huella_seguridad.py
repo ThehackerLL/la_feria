@@ -14,7 +14,7 @@ un aviso rojo.
 """
 import customtkinter as ctk
 
-from app.interfaz import estilos as e
+from app.interfaz import estilos as e, iconos
 from app.interfaz.componentes import Tabla, TarjetaResumen
 from app.servicios import accesos
 from app.utilidades.formato import entero
@@ -114,6 +114,7 @@ class PantallaSeguridad(ctk.CTkFrame):
             b.configure(fg_color=e.COLOR_PRIMARIO if activo else e.COLOR_NEUTRO,
                         hover_color=e.COLOR_PRIMARIO_HOVER if activo else e.COLOR_NEUTRO_HOVER,
                         text_color="#FFFFFF" if activo else e.COLOR_TEXTO)
+            iconos.periodo(b, clave, activo)
         filas, senales = accesos.analizar(accesos.listar(self._periodo))
         r = accesos.totales(filas)
         self._t["fallos"].actualizar(entero(r["fallos"]),

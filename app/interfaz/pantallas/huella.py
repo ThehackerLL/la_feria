@@ -143,6 +143,7 @@ class PantallaHuella(ctk.CTkFrame):
             b.configure(fg_color=e.COLOR_PRIMARIO if activo else e.COLOR_NEUTRO,
                         hover_color=e.COLOR_PRIMARIO_HOVER if activo else e.COLOR_NEUTRO_HOVER,
                         text_color="#FFFFFF" if activo else e.COLOR_TEXTO)
+            iconos.periodo(b, clave, activo)
         todas = huella.listar(self._periodo)
         r = huella.totales(todas)
         self._t["productos"].actualizar(entero(r["productos"]))
