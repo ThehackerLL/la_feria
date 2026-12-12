@@ -24,6 +24,7 @@ from app.interfaz import estilos as e, iconos
 from app.interfaz.componentes import (Alerta, Campo, Tabla, _Dialogo, aviso,
                                       boton, confirmar)
 from app.interfaz.dialogo_cliente import elegir_cliente
+from app.interfaz.dialogo_comprobante import ver_comprobante
 from app.interfaz.dialogo_credito import fecha_corta, plan_credito
 from app.interfaz.indicadores_dia import FranjaIndicadores
 from app.interfaz.pantallas.envios import DialogoEnvio
@@ -732,6 +733,12 @@ class PantallaVentas(ctk.CTkFrame):
             boton(acciones, "Quitar línea", self._quitar_linea, "secundario",
                   ancho=0), "Quitar línea", e.COLOR_TEXTO)
         self._boton_quitar.pack(side="left")
+        # La nota de la venta recién cobrada: apagada hasta que haya una.
+        self._boton_nota = iconos.poner(
+            boton(acciones, "Nota de venta", self._ver_nota, "secundario",
+                  ancho=0), "Nota de venta", e.COLOR_TEXTO)
+        self._boton_nota.configure(state="disabled")
+        self._boton_nota.pack(side="left", padx=(8, 0))
         self._boton_cobrar = boton(acciones, "COBRAR", self._cobrar,
                                    "ok", ancho=150)
         self._boton_cobrar.configure(height=44,
@@ -922,6 +929,17 @@ class PantallaVentas(ctk.CTkFrame):
         self.tabla.arbol.see(str(indice))
         self._boton_quitar.configure(state="normal")
 
+    # ------------------------------------------------- nota de la última venta
+    def _recordar_venta(self, venta_id):
+        """Guarda cuál fue la última venta cobrada y enciende su botón."""
+        self._ultima_venta = venta_id
+        self._boton_nota.configure(state="normal")
+
+    def _ver_nota(self):
+        """Muestra la nota de la última venta, por si el cliente la pide."""
+        if getattr(self, "_ultima_venta", None):
+            ver_comprobante(self, self._ultima_venta)
+
     def _quitar_linea(self):
         elegido = self.tabla.seleccionado()
         if elegido is None:
@@ -1087,6 +1105,7 @@ class PantallaVentas(ctk.CTkFrame):
         con_envio = self._envio is not None
         fallo_envio = self._guardar_envio(resultado["numero"])
         primero = self._lineas[0]["nombre"] if self._lineas else ""
+        self._recordar_venta(resultado["venta_id"])
         self._limpiar_venta()
         self._venta_revisada(resultado, descuento, primero)
         self._franja.refrescar()
@@ -1199,6 +1218,7 @@ class PantallaVentas(ctk.CTkFrame):
         con_envio = self._envio is not None
         fallo_envio = self._guardar_envio(resultado["numero"])
         primero = self._lineas[0]["nombre"] if self._lineas else ""
+        self._recordar_venta(resultado["venta_id"])
         self._limpiar_venta()
         self._venta_revisada(resultado, descuento, primero)
         self.alerta.ocultar()
