@@ -187,6 +187,7 @@ class PantallaVentas(ctk.CTkFrame):
         self._cliente = None       # None = Público general
         self._espera = []          # ventas en espera (solo en memoria)
         self._envio = None         # datos del envío de esta venta (None = sin envío)
+        self._aviso_descuento = ""  # el error del descuento que se ve arriba
         # La primera tarjeta mide lo mismo que el panel de abajo, para que la
         # columna de la izquierda quede alineada en cualquier tamaño de ventana.
         self._franja = FranjaIndicadores(self, ancho_primera=ANCHO_PANEL)
@@ -465,6 +466,10 @@ class PantallaVentas(ctk.CTkFrame):
         self._buscar()
         self._mostrar_elegido()
         self._franja.refrescar()
+        # Al cambiar de pestaña el aviso flotante se esconde solo: si el
+        # descuento sigue mal, al volver hay que volver a avisarlo.
+        self._aviso_descuento = ""
+        self._recalcular()
 
     def _buscar(self):
         texto = self.f_buscar.obtener()
@@ -761,8 +766,9 @@ class PantallaVentas(ctk.CTkFrame):
                                    "principal", ancho=0)
         self._boton_espera.configure(height=44)
         iconos.poner(self._boton_espera, "Poner en espera", "#FFFFFF")
-        # Resumen corto (o el error del descuento, en rojo). Va al final para
-        # que, si falta espacio, se recorte él y no los botones.
+        # Resumen corto. Va al final para que, si falta espacio, se recorte
+        # él y no los botones (en la ventana chica no entra: por eso el error
+        # del descuento se avisa arriba y no aquí).
         self._resumen = ctk.CTkLabel(acciones, text="", anchor="w",
                                      text_color=e.COLOR_TEXTO_SUAVE)
         self._resumen.pack(side="left", padx=16)
@@ -836,14 +842,28 @@ class PantallaVentas(ctk.CTkFrame):
         self._lbl_subtotal.configure(text=moneda(subtotal))
         self._lbl_descuento.configure(text=moneda(descuento))
         self._total.configure(text=moneda(total))
-        if error:
-            self._resumen.configure(text=error, text_color=e.COLOR_PELIGRO)
-            return
+        self._avisar_descuento(error)
         if self._lineas:
             texto = f"{len(self._lineas)} productos · {entero(unidades)} unidades"
         else:
             texto = ""                      # sin productos no hace falta decir nada
         self._resumen.configure(text=texto, text_color=e.COLOR_TEXTO_SUAVE)
+
+    def _avisar_descuento(self, error):
+        """El descuento mal escrito se avisa arriba, no abajo.
+
+        Abajo no cabe en la ventana chica (los botones ganan el espacio), así
+        que el aviso va al mensaje flotante y se queda mientras el descuento
+        siga mal. Solo se quita el aviso que puso este mismo método: si hay
+        otro mensaje en pantalla, no se toca.
+        """
+        if error:
+            if self._aviso_descuento != error:
+                self._aviso_descuento = error
+                self.alerta.mostrar(error, "aviso")
+        elif self._aviso_descuento:
+            self._aviso_descuento = ""
+            self.alerta.ocultar()
 
     # ------------------------------------------------------------------ acciones
     def _agregar(self):
