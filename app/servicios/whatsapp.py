@@ -14,12 +14,15 @@ Se abre WhatsApp Desktop si está instalado; si no, WhatsApp Web en el
 navegador. En los dos casos hace falta que la sesión de la tienda ya esté
 abierta ahí.
 """
+import ctypes
 import os
 import re
 import subprocess
+import threading
 import urllib.parse
-from pathlib import Path
 import webbrowser
+from ctypes import wintypes
+from pathlib import Path
 
 PAIS = "51"                  # Perú
 _LARGO_SIN_PAIS = 9          # los celulares peruanos: 9 dígitos y empiezan en 9
@@ -27,6 +30,14 @@ APP = "whatsapp://send"
 WEB = "https://web.whatsapp.com/send"
 
 _hay_aplicacion = None     # se calcula una vez (ver hay_aplicacion)
+_CF_HDROP = 15             # «una lista de archivos», lo que entiende el Ctrl+V
+_GMEM_MOVEABLE = 0x0002
+
+
+class _DROPFILES(ctypes.Structure):
+    """La cabecera que Windows espera antes de la lista de archivos."""
+    _fields_ = [("pFiles", wintypes.DWORD), ("pt", wintypes.POINT),
+                ("fNC", wintypes.BOOL), ("fWide", wintypes.BOOL)]
 
 SIN_TELEFONO = ("Este cliente no tiene teléfono guardado. Ponlo en la pestaña "
                 "Clientes y vuelve a intentar.")
@@ -107,6 +118,16 @@ def _instalado_de_la_tienda():
         return False
 
 
+def preparar():
+    """Averigua en segundo plano si hay WhatsApp, sin frenar la pantalla.
+
+    Preguntarle a Windows tarda ~0.35 s. Se hace apenas se abre la nota de
+    venta, para que al apretar «Enviar» la respuesta ya esté.
+    """
+    if _hay_aplicacion is None:
+        threading.Thread(target=hay_aplicacion, daemon=True).start()
+
+
 def hay_aplicacion():
     """True si en esta PC está instalado WhatsApp Desktop.
 
@@ -122,16 +143,56 @@ def hay_aplicacion():
     return _hay_aplicacion
 
 
-def copiar_archivo(ruta):
-    """Deja el archivo en el portapapeles, listo para pegar con Ctrl+V.
+def _copiar_con_windows(ruta):
+    """Deja el archivo en el portapapeles hablándole a Windows directamente.
 
-    Devuelve True si se pudo. Es lo mismo que copiarlo desde el Explorador.
+    Es lo mismo que hace el Explorador al copiar un archivo (formato
+    CF_HDROP). Se hace así, y no con PowerShell, porque abrir PowerShell
+    tarda casi dos décimas de segundo y durante ese rato la pantalla del
+    programa se queda congelada.
     """
-    if not Path(ruta).is_file():
-        return False                  # PowerShell no se queja, pero no copia
-    # La ruta va dentro del comando entre comillas simples (y las comillas
-    # simples que tuviera el nombre se duplican, que es como se escapan en
-    # PowerShell). Pasarla como argumento aparte no funciona con -Command.
+    k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
+    texto = (str(Path(ruta).resolve()) + "\0\0").encode("utf-16-le")
+    cabecera = _DROPFILES(pFiles=ctypes.sizeof(_DROPFILES), fWide=True)
+    total = ctypes.sizeof(_DROPFILES) + len(texto)
+
+    k32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    k32.GlobalAlloc.restype = wintypes.HGLOBAL
+    k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    k32.GlobalLock.restype = ctypes.c_void_p
+    k32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    k32.GlobalFree.argtypes = [wintypes.HGLOBAL]
+    k32.GlobalFree.restype = wintypes.HGLOBAL
+    u32.OpenClipboard.argtypes = [wintypes.HWND]
+    u32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    u32.SetClipboardData.restype = wintypes.HANDLE
+
+    memoria = k32.GlobalAlloc(_GMEM_MOVEABLE, total)
+    if not memoria:
+        return False
+    sitio = k32.GlobalLock(memoria)
+    if not sitio:
+        k32.GlobalFree(memoria)
+        return False
+    ctypes.memmove(sitio, ctypes.byref(cabecera), ctypes.sizeof(_DROPFILES))
+    ctypes.memmove(sitio + ctypes.sizeof(_DROPFILES), texto, len(texto))
+    k32.GlobalUnlock(memoria)
+
+    if not u32.OpenClipboard(None):
+        k32.GlobalFree(memoria)
+        return False
+    try:
+        u32.EmptyClipboard()
+        if not u32.SetClipboardData(_CF_HDROP, memoria):
+            k32.GlobalFree(memoria)     # sigue siendo nuestra: hay que soltarla
+            return False
+    finally:
+        u32.CloseClipboard()
+    return True                          # desde acá la memoria es de Windows
+
+
+def _copiar_con_powershell(ruta):
+    """Lo mismo, por si lo de arriba fallara. Tarda ~0.2 s."""
     entrecomillada = "'" + str(ruta).replace("'", "''") + "'"
     try:
         subprocess.run(
@@ -142,6 +203,21 @@ def copiar_archivo(ruta):
         return True
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+def copiar_archivo(ruta):
+    """Deja el archivo en el portapapeles, listo para pegar con Ctrl+V.
+
+    Devuelve True si se pudo. Es lo mismo que copiarlo desde el Explorador.
+    """
+    if not Path(ruta).is_file():
+        return False                  # PowerShell no se queja, pero no copia
+    try:
+        if _copiar_con_windows(ruta):
+            return True
+    except (OSError, AttributeError, ValueError):
+        pass
+    return _copiar_con_powershell(ruta)
 
 
 def abrir_chat(telefono, texto=""):

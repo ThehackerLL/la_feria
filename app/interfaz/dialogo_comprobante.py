@@ -68,6 +68,7 @@ class DialogoComprobante(ctk.CTkToplevel):
                                  "ok", ancho=190)
         self._b_whatsapp.pack(side="right", padx=(0, 8))
         self._preparar_whatsapp()
+        whatsapp.preparar()      # mientras se mira la nota, se va averiguando
 
         self.protocol("WM_DELETE_WINDOW", self._cerrar)
         self.bind("<Escape>", lambda _ev: self._cerrar())
@@ -84,6 +85,11 @@ class DialogoComprobante(ctk.CTkToplevel):
             motivo = (f"El teléfono del cliente ({telefono}) no es un celular: "
                       "WhatsApp solo funciona con celulares.")
         else:
+            # Se avisa antes de apretar: al abrirse, WhatsApp tapa el
+            # programa y este cartel ya no se vería.
+            self._avisar("Al enviar se abre WhatsApp con el mensaje escrito. "
+                         "Ahí pega el PDF con Ctrl+V y dale Enter.",
+                         e.COLOR_TEXTO_SUAVE)
             return
         # Apagado y además gris: un botón verde apagado sigue pareciendo que
         # se puede apretar.

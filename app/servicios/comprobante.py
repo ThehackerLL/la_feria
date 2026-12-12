@@ -304,12 +304,15 @@ def _limpiar_viejas(carpeta, horas=24):
             pass
 
 
-def archivos(venta_id, carpeta=None, con=None):
-    """Dibuja la nota y la deja en PDF y en imagen. Devuelve (pdf, png).
+def archivos(venta_id, carpeta=None, con=None, con_imagen=False):
+    """Dibuja la nota y la deja en PDF. Devuelve (pdf, png o None).
 
-    Por omisión van a una carpeta temporal de Windows: son para mandar o
-    imprimir en el momento, no para guardarlas. Las de más de un día se
+    Por omisión va a una carpeta temporal de Windows: es para mandarla o
+    imprimirla en el momento, no para guardarla. Las de más de un día se
     borran solas en la siguiente llamada.
+
+    con_imagen=True deja también un PNG al lado. No se hace siempre porque
+    escribirlo tarda tanto como el PDF y casi nunca hace falta.
     """
     img = imagen(venta_id, con=con)
     if img is None:
@@ -318,15 +321,20 @@ def archivos(venta_id, carpeta=None, con=None):
     destino.mkdir(parents=True, exist_ok=True)
     _limpiar_viejas(destino)
     nombre = f"Nota de venta {datos(venta_id, con=con)['numero']}"
-    pdf, png = destino / f"{nombre}.pdf", destino / f"{nombre}.png"
-    img.save(png)
+    pdf = destino / f"{nombre}.pdf"
     img.save(pdf, "PDF", resolution=150)
+    png = None
+    if con_imagen:
+        png = destino / f"{nombre}.png"
+        img.save(png)
     return pdf, png
 
 
 def borrar(*rutas):
-    """Borra notas temporales. Nunca falla."""
+    """Borra notas temporales. Nunca falla (y los None se ignoran)."""
     for ruta in rutas:
+        if ruta is None:
+            continue
         try:
             Path(ruta).unlink(missing_ok=True)
         except OSError:

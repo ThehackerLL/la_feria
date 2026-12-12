@@ -124,7 +124,8 @@ class PruebasArchivos(BaseTest):
         self.assertGreater(img.size[1], 400)
 
         carpeta = Path(self.tmp.name) / "notas"
-        pdf, png = comprobante.archivos(v["venta_id"], carpeta=carpeta)
+        pdf, png = comprobante.archivos(v["venta_id"], carpeta=carpeta,
+                                        con_imagen=True)
         self.assertTrue(pdf.exists() and png.exists())
         self.assertGreater(pdf.stat().st_size, 1000)
         self.assertIn(v["numero"], pdf.name)
@@ -146,7 +147,8 @@ class PruebasArchivos(BaseTest):
         otra.write_bytes(b"x")
         os.utime(otra, (ayer, ayer))
 
-        pdf, _png = comprobante.archivos(v["venta_id"], carpeta=carpeta)
+        pdf, png = comprobante.archivos(v["venta_id"], carpeta=carpeta)
+        self.assertIsNone(png)          # por omisión no se escribe la imagen
         self.assertFalse(vieja.exists())
         self.assertTrue(otra.exists())
         self.assertTrue(pdf.exists())
