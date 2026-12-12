@@ -75,7 +75,7 @@ class VentanaPrincipal(ctk.CTk):
         alto = min(760, int((self.winfo_screenheight()
                              - escala.MARGEN_VERTICAL) / f))
         self.geometry(f"{ancho}x{alto}")
-        self.minsize(min(1280, ancho), min(690, alto))
+        self.minsize(min(1280, ancho), min(700, alto))
 
         self._botones = {}
         self._iconos = {}              # pestaña -> (icono normal, icono elegida)

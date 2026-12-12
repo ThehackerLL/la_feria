@@ -48,7 +48,7 @@ No se da un cambio por terminado sin haberlo comprobado así:
    ajustar anchos, permitir salto de línea, acortar el texto con «…» (solo
    en nombres largos, nunca en cifras) o usar la barra de desplazamiento.
 2. **Dos tamaños de ventana.** Revisar con capturas reales en la ventana más
-   chica que permite el programa (**1280×690**) y en una pantalla grande
+   chica que permite el programa (**1280×700**) y en una pantalla grande
    (**~1900×1000**). Los botones de acción deben verse siempre, sin
    desplazarse.
 3. **Respetar la grilla.** Los bloques de una pantalla (tarjetas, tablas,
