@@ -26,6 +26,8 @@ _LARGO_SIN_PAIS = 9          # los celulares peruanos: 9 dígitos y empiezan en 
 APP = "whatsapp://send"
 WEB = "https://web.whatsapp.com/send"
 
+_hay_aplicacion = None     # se calcula una vez (ver hay_aplicacion)
+
 SIN_TELEFONO = ("Este cliente no tiene teléfono guardado. Ponlo en la pestaña "
                 "Clientes y vuelve a intentar.")
 NO_ES_CELULAR = ("Ese número no parece un celular ({}), y WhatsApp solo "
@@ -77,14 +79,8 @@ def enlace(telefono, texto="", web=True):
     return f"{destino}?{datos}"
 
 
-def hay_aplicacion():
-    """True si en esta PC está instalado WhatsApp Desktop.
-
-    No alcanza con que exista la clave «whatsapp» en el registro: en PCs sin
-    WhatsApp queda igual, vacía. Lo que vale es que tenga el comando que abre
-    el programa; si no, Windows preguntaría «¿con qué quieres abrir esto?» y
-    el vendedor se queda mirando una ventana rara.
-    """
+def _registrado_a_la_antigua():
+    """WhatsApp instalado con instalador normal (no desde la Store)."""
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT,
@@ -92,6 +88,38 @@ def hay_aplicacion():
             return bool(winreg.QueryValueEx(clave, "")[0])
     except (ImportError, OSError, IndexError):
         return False
+
+
+def _instalado_de_la_tienda():
+    """WhatsApp instalado desde la Microsoft Store (lo normal en Windows 11).
+
+    Estos no dejan el comando en el registro, así que se le pregunta a
+    Windows por el paquete.
+    """
+    try:
+        hecho = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+             "if (Get-AppxPackage -Name '*WhatsApp*') { 'si' }"],
+            timeout=25, capture_output=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return b"si" in hecho.stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def hay_aplicacion():
+    """True si en esta PC está instalado WhatsApp Desktop.
+
+    No alcanza con que exista la clave «whatsapp» en el registro: en PCs sin
+    WhatsApp queda igual, vacía, y Windows preguntaría «¿con qué quieres
+    abrir esto?». La respuesta se recuerda: preguntar tarda casi un segundo
+    y no cambia mientras el programa está abierto.
+    """
+    global _hay_aplicacion
+    if _hay_aplicacion is None:
+        _hay_aplicacion = (_registrado_a_la_antigua()
+                           or _instalado_de_la_tienda())
+    return _hay_aplicacion
 
 
 def copiar_archivo(ruta):
