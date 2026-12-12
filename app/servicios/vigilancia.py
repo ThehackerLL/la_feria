@@ -84,3 +84,75 @@ def descarto_espera(cliente, unidades, total, ahora=None, con=None):
     _anotar(f"Descartó una venta en espera: {cliente} · {_unidades(unidades)} · "
             f"{moneda(total)}", ahora, con)
     return "Registrado: venta descartada"
+
+
+# ------------------------------------------------------------------ consulta
+# Lo que se anota es una frase; para la vista «Acción» (Huella digital) se
+# separa en columnas: qué hizo, sobre qué producto o venta, cuántas unidades,
+# el monto y un detalle corto.
+import re as _re
+
+QUITO, BAJO_PRECIO, DESCUENTO, DESCARTO = (
+    "Quitó producto", "Bajó precio", "Descuento", "Venta descartada")
+TIPOS = (QUITO, BAJO_PRECIO, DESCUENTO, DESCARTO)
+
+_DINERO = r"S/ ([\d,]+\.\d{2})"
+_PATRONES = (
+    (QUITO, _re.compile(rf"Quitó de la venta: (.+) · ([\d,]+) unidad(?:es)? · {_DINERO}")),
+    (BAJO_PRECIO, _re.compile(rf"Bajó el precio: (.+) · de {_DINERO} a {_DINERO} por unidad")),
+    (DESCUENTO, _re.compile(rf"Descuento de {_DINERO} en la venta (\S+) \(cobró {_DINERO}\)")),
+    (DESCARTO, _re.compile(rf"Descartó una venta en espera: (.+) · ([\d,]+) unidad(?:es)? · {_DINERO}")),
+)
+
+
+def _num(texto):
+    return float(texto.replace(",", ""))
+
+
+def separar(detalle):
+    """De la frase anotada saca {accion, sobre, cantidad, monto, detalle}.
+    monto: lo quitado, la rebaja por unidad, el descuento o lo descartado."""
+    for tipo, patron in _PATRONES:
+        m = patron.fullmatch(detalle.strip())
+        if not m:
+            continue
+        g = m.groups()
+        if tipo == QUITO:
+            return dict(accion=tipo, sobre=g[0], cantidad=int(_num(g[1])),
+                        monto=_num(g[2]), detalle="-")
+        if tipo == BAJO_PRECIO:
+            antes, despues = _num(g[1]), _num(g[2])
+            return dict(accion=tipo, sobre=g[0], cantidad=None,
+                        monto=round(antes - despues, 2),
+                        detalle=f"De {moneda(antes)} a {moneda(despues)} por unidad")
+        if tipo == DESCUENTO:
+            return dict(accion=tipo, sobre=f"Venta {g[1]}", cantidad=None,
+                        monto=_num(g[0]), detalle=f"Cobró {moneda(_num(g[2]))}")
+        return dict(accion=tipo, sobre=f"En espera de {g[0]}",
+                    cantidad=int(_num(g[1])), monto=_num(g[2]), detalle="-")
+    return dict(accion="Otra", sobre="-", cantidad=None, monto=None,
+                detalle=detalle or "-")
+
+
+def listar(periodo="hoy", hoy=None, con=None):
+    """Las acciones del vendedor en Ventas, la más nueva primero, ya separadas
+    en columnas (más fecha, vendedor y si fue fuera de horario)."""
+    filas = []
+    for f in accesos.listar(periodo, hoy, con=con):
+        if f["tipo"] != "caja":
+            continue
+        d = separar(f["detalle"])
+        d.update(id=f["id"], fecha=f["fecha"], vendedor=f["usuario"],
+                 fuera_horario=accesos._fuera_de_horario(f["fecha"]))
+        filas.append(d)
+    return filas
+
+
+def totales(filas):
+    """{tipo: (cuántas, monto)} para las tarjetas de arriba."""
+    r = {t: [0, 0.0] for t in TIPOS}
+    for f in filas:
+        if f["accion"] in r:
+            r[f["accion"]][0] += 1
+            r[f["accion"]][1] += f["monto"] or 0
+    return {t: (n, round(m, 2)) for t, (n, m) in r.items()}

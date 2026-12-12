@@ -5,6 +5,7 @@ from pathlib import Path
 
 from app import config
 from app.base_datos.esquema import crear_tablas
+from app.servicios import caja
 from app.servicios import inventario, ventas
 
 
@@ -15,6 +16,7 @@ class PruebasQuitar(unittest.TestCase):
         config.DATOS_DIR = Path(self.tmp.name)
         config.DB_PATH = config.DATOS_DIR / "prueba.db"
         crear_tablas()
+        caja.abrir_dia(0)                # sin caja abierta no se vende
 
     def tearDown(self):
         config.DATOS_DIR, config.DB_PATH = self._original

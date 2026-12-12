@@ -187,8 +187,8 @@ def listar_creditos(texto="", hoy=None, con=None):
     Cada una: {"venta_id", "numero", "fecha", "cliente_id", "nombre",
     "telefono", "total", "debe", "cuotas", "pendientes", "vencidas",
     "proxima": {"numero", "vence", "debe", "estado"}}.
-    Orden: primero los que tienen cuotas vencidas, luego por fecha de la
-    próxima cuota. `texto` filtra por nombre o teléfono.
+    Orden: el crédito más nuevo primero y los más antiguos al final (por la
+    fecha en que se pidió). `texto` filtra por nombre o teléfono.
     """
     from app.servicios.ventas import numero_venta                # evita ciclo
 
@@ -229,8 +229,7 @@ def listar_creditos(texto="", hoy=None, con=None):
             "proxima": {"numero": proxima["numero"], "vence": proxima["vence"],
                         "debe": proxima["debe"],
                         "estado": proxima["estado"]}})
-    lista.sort(key=lambda r: (r["vencidas"] == 0, r["proxima"]["vence"],
-                              r["venta_id"]))
+    lista.sort(key=lambda r: (r["fecha"], r["venta_id"]), reverse=True)
     return lista
 
 

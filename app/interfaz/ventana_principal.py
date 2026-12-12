@@ -89,6 +89,8 @@ class VentanaPrincipal(ctk.CTk):
         self._zona = ctk.CTkFrame(self, fg_color="transparent")
         self._zona.pack(fill="both", expand=True, padx=e.MARGEN,
                         pady=(e.ESPACIO, e.MARGEN))
+        # Los avisos (componentes.Alerta) flotan arriba a la derecha de aquí.
+        self.zona_avisos = self._zona
         self.mostrar(PESTANA_INICIAL)
         self.protocol("WM_DELETE_WINDOW", self._cerrar)
         self.after(100, self._revisar_integridad)

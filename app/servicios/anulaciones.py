@@ -69,7 +69,12 @@ def preparar(con):
     for nombre, tipo in (("producto_nuevo_id", "INTEGER"),
                          ("cantidad_nueva", "INTEGER"),
                          ("diferencia", "REAL"),
-                         ("usuario", "TEXT NOT NULL DEFAULT ''")):
+                         ("usuario", "TEXT NOT NULL DEFAULT ''"),
+                         # De QUÉ FILA de la venta salió (tipo y precio): así la
+                         # Huella marca solo esa fila si el mismo producto
+                         # estaba dos veces (unidad y por mayor).
+                         ("tipo", "TEXT NOT NULL DEFAULT ''"),
+                         ("precio", "REAL")):
         if nombre not in columnas:       # columnas del cambio de producto
             con.execute(f"ALTER TABLE devoluciones ADD COLUMN {nombre} {tipo}")
     return con
@@ -105,7 +110,8 @@ def _neto_por_forma(c, venta_id):
 def listar_ventas(desde=None, hasta=None, texto="", limite=300, con=None):
     """Ventas (activas y anuladas), de la más reciente a la más antigua.
 
-    desde/hasta: 'AAAA-MM-DD' (incluidos). texto: número o cliente.
+    desde/hasta: 'AAAA-MM-DD' (incluidos). texto: número de venta, monto,
+    cliente o producto (ver _filtrar).
     """
     sql = ("SELECT v.id, v.fecha, v.total, v.estado, "
            "COALESCE(c.nombre, 'Público general') AS cliente, "
@@ -113,7 +119,16 @@ def listar_ventas(desde=None, hasta=None, texto="", limite=300, con=None):
            "          WHERE p.venta_id = v.id), 0) "
            "- COALESCE((SELECT SUM(r.monto) FROM reembolsos r "
            "           WHERE r.venta_id = v.id), 0) AS pagado, "
-           "a.motivo AS motivo, a.fecha AS fecha_anulada "
+           "a.motivo AS motivo, a.fecha AS fecha_anulada, v.descuento, "
+           # Quién la vendió y cómo se pagó: de la huella (la foto del día)
+           "COALESCE((SELECT h.vendedor FROM huella h WHERE h.venta_id = v.id "
+           "          ORDER BY h.id LIMIT 1), '') AS vendedor, "
+           "COALESCE((SELECT h.forma_pago FROM huella h WHERE h.venta_id = v.id "
+           "          ORDER BY h.id LIMIT 1), '') AS forma, "
+           "COALESCE((SELECT SUM(d.cantidad) FROM venta_detalle d "
+           "          WHERE d.venta_id = v.id), 0) AS unidades, "
+           "EXISTS(SELECT 1 FROM devoluciones dv WHERE dv.venta_id = v.id) "
+           "  AS con_devolucion "
            "FROM ventas v LEFT JOIN clientes c ON c.id = v.cliente_id "
            "LEFT JOIN anulaciones a ON a.venta_id = v.id WHERE 1 = 1 ")
     args = []
@@ -124,14 +139,13 @@ def listar_ventas(desde=None, hasta=None, texto="", limite=300, con=None):
         sql += "AND substr(v.fecha, 1, 10) <= ? "
         args.append(str(hasta)[:10])
     texto = (texto or "").strip()
-    if texto:
-        sql += "AND (COALESCE(c.nombre, 'Público general') LIKE ? OR v.id = ?) "
-        solo = texto.upper().replace("V-", "").lstrip("0")
-        args += [f"%{texto}%", int(solo) if solo.isdigit() else -1]
-    sql += "ORDER BY v.id DESC LIMIT ?"
-    args.append(limite)
+    sql += "ORDER BY v.id DESC"
+    if not texto:                    # sin búsqueda, el límite va en la base
+        sql += " LIMIT ?"
+        args.append(limite)
     with _usar(con) as c:
         preparar(c)
+        huella.preparar(c)
         filas = []
         for f in c.execute(sql, args):
             d = dict(f)
@@ -140,15 +154,51 @@ def listar_ventas(desde=None, hasta=None, texto="", limite=300, con=None):
             d["debe"] = (round(max(0.0, d["total"] - d["pagado"]), 2)
                          if d["estado"] == "activa" else 0.0)
             filas.append(d)
+        if texto:
+            filas = _filtrar(c, filas, texto)[:limite]
         return filas
+
+
+def _filtrar(c, filas, texto):
+    """Busca una venta por lo que el cliente recuerde:
+    - un NÚMERO («12», «12.50», «S/ 12», «V-000012»): el número de venta o el
+      total de la venta;
+    - PALABRAS («gorro», «juan»): el cliente o algún producto que llevó (cada
+      palabra debe encontrarse, por el comienzo, sin tildes ni mayúsculas)."""
+    from app.servicios.inventario import normalizar
+    t = normalizar(texto).replace("s/", "").strip()
+    limpio = t.replace("v-", "").replace(",", ".").strip()
+    try:
+        numero = float(limpio)
+    except ValueError:
+        numero = None
+    if numero is not None:
+        return [f for f in filas
+                if abs(f["total"] - numero) < 0.005
+                or (numero == int(numero) and f["id"] == int(numero))]
+    palabras = t.split()
+    productos = {}
+    for r in c.execute("SELECT venta_id, producto FROM huella"):
+        productos.setdefault(r["venta_id"], []).append(r["producto"])
+    salen = []
+    for f in filas:
+        texto_venta = normalizar(" ".join([f["cliente"]]
+                                          + productos.get(f["id"], [])))
+        trozos = texto_venta.replace("-", " ").split()
+        if all(any(w.startswith(p) for w in trozos) for p in palabras):
+            salen.append(f)
+    return salen
 
 
 def detalle_venta(venta_id, con=None):
     """Todo de una venta: líneas, pagos, devoluciones y datos de anulación."""
     with _usar(con) as c:
         preparar(c)
+        huella.preparar(c)
         v = c.execute(
-            "SELECT v.*, COALESCE(c.nombre, 'Público general') AS cliente "
+            "SELECT v.*, COALESCE(c.nombre, 'Público general') AS cliente, "
+            "COALESCE((SELECT h.vendedor FROM huella h WHERE h.venta_id = v.id "
+            "          ORDER BY h.id LIMIT 1), '') AS vendedor "
             "FROM ventas v LEFT JOIN clientes c ON c.id = v.cliente_id "
             "WHERE v.id = ?", (venta_id,)).fetchone()
         if v is None:
@@ -247,7 +297,8 @@ def _calcular_devolucion(c, venta_id, detalle_id, cantidad, permitir_todo=False)
     if v["estado"] != "activa":
         raise ValueError("Esa venta está anulada.")
     linea = c.execute(
-        "SELECT d.id, d.producto_id, d.cantidad, d.precio_unitario, p.nombre "
+        "SELECT d.id, d.producto_id, d.cantidad, d.precio_unitario, d.tipo, "
+        "p.nombre "
         "FROM venta_detalle d JOIN productos p ON p.id = d.producto_id "
         "WHERE d.id = ? AND d.venta_id = ?", (detalle_id, venta_id)).fetchone()
     if linea is None:
@@ -273,7 +324,7 @@ def _calcular_devolucion(c, venta_id, detalle_id, cantidad, permitir_todo=False)
     dinero = round(valor - baja_deuda, 2)
     return {"linea": linea, "cantidad": cantidad, "bruto": bruto,
             "descuento": desc, "valor": valor, "baja_deuda": baja_deuda,
-            "dinero": dinero, "nombre": linea["nombre"]}
+            "dinero": dinero, "nombre": linea["nombre"], "debe": debe}
 
 
 def _aplicar_devolucion(c, venta_id, detalle_id, r, volver_al_stock):
@@ -342,11 +393,12 @@ def devolver_producto(venta_id, detalle_id, cantidad, forma_pago="Efectivo",
                       "monto) VALUES (?, ?, ?, ?)",
                       (venta_id, fecha, forma_pago, r["dinero"]))
         c.execute("INSERT INTO devoluciones (venta_id, producto_id, fecha, "
-                  "cantidad, valor, dinero, forma_pago, al_stock, usuario) "
-                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  "cantidad, valor, dinero, forma_pago, al_stock, usuario, "
+                  "tipo, precio) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                   (venta_id, linea["producto_id"], fecha, n, r["valor"],
                    r["dinero"], forma_pago if r["dinero"] > 0 else "",
-                   1 if volver_al_stock else 0, seguridad.nombre_usuario()))
+                   1 if volver_al_stock else 0, seguridad.nombre_usuario(),
+                   linea["tipo"] or "", linea["precio_unitario"]))
     return {"venta_id": venta_id, "numero": numero_venta(venta_id),
             "producto": r["nombre"], "cantidad": n, "valor": r["valor"],
             "baja_deuda": r["baja_deuda"], "dinero": r["dinero"],
@@ -355,7 +407,7 @@ def devolver_producto(venta_id, detalle_id, cantidad, forma_pago="Efectivo",
 
 # ----------------------------------------------------------------- cambio
 def _calcular_cambio(c, venta_id, detalle_id, cantidad, nuevo_id,
-                     cantidad_nueva, precio):
+                     cantidad_nueva, precio, a_deuda=False):
     r = _calcular_devolucion(c, venta_id, detalle_id, cantidad, permitir_todo=True)
     nuevo = c.execute("SELECT id, codigo, nombre, costo, precio_mayor, stock, activo "
                       "FROM productos WHERE id = ?", (nuevo_id,)).fetchone()
@@ -375,26 +427,48 @@ def _calcular_cambio(c, venta_id, detalle_id, cantidad, nuevo_id,
     if cantidad_nueva > nuevo["stock"]:
         raise ValueError(f"{nuevo['nombre']}: solo hay {nuevo['stock']} en stock.")
     valor_nuevo = round(cantidad_nueva * precio, 2)
-    # Lo que se mueve de verdad: lo nuevo menos lo que se le devolvería en dinero.
-    diferencia = round(valor_nuevo - r["dinero"], 2)
+    sube_deuda = 0.0
+    if r["debe"] > 0:
+        # Venta a crédito con deuda: solo se mueve la DIFERENCIA entre lo nuevo
+        # y lo devuelto. Lo devuelto ya no se «come» la deuda.
+        dif = round(valor_nuevo - r["valor"], 2)
+        if dif >= 0:
+            r["baja_deuda"], r["dinero"] = 0.0, 0.0
+            if a_deuda:                       # «No pagado»: va a sus cuotas
+                diferencia, sube_deuda = 0.0, dif
+            else:                             # «Pagado»: paga la diferencia hoy
+                diferencia = dif
+        else:
+            # Lo nuevo vale menos: la diferencia baja su deuda (no se le devuelve
+            # plata a quien todavía debe). Solo si sobra más de lo que debe, ese
+            # resto se le devuelve. Aquí los botones no cambian nada.
+            baja = round(min(-dif, r["debe"]), 2)
+            r["baja_deuda"], r["dinero"] = baja, round(-dif - baja, 2)
+            diferencia = round(0 - r["dinero"], 2)       # 0, nunca «-0»
+    else:
+        # Lo que se mueve de verdad: lo nuevo menos lo que se le devolvería.
+        diferencia = round(valor_nuevo - r["dinero"], 2)
     r.update({"nuevo": nuevo, "cantidad_nueva": cantidad_nueva, "precio": precio,
-              "valor_nuevo": valor_nuevo, "diferencia": diferencia})
+              "valor_nuevo": valor_nuevo, "diferencia": diferencia,
+              "sube_deuda": sube_deuda, "es_credito": r["debe"] > 0})
     return r
 
 
 def vista_previa_cambio(venta_id, detalle_id, cantidad, nuevo_id,
-                        cantidad_nueva, precio, con=None):
-    """diferencia > 0: el cliente paga; < 0: se le devuelve; 0: nada."""
+                        cantidad_nueva, precio, a_deuda=False, con=None):
+    """diferencia > 0: el cliente paga; < 0: se le devuelve; 0: nada.
+    sube_deuda: lo que se suma a sus cuotas («No pagado» en ventas a crédito)."""
     with _usar(con) as c:
         preparar(c)
         r = _calcular_cambio(c, venta_id, detalle_id, cantidad, nuevo_id,
-                             cantidad_nueva, precio)
-    return {k: r[k] for k in ("valor", "valor_nuevo", "diferencia", "baja_deuda")}
+                             cantidad_nueva, precio, a_deuda)
+    return {k: r[k] for k in ("valor", "valor_nuevo", "diferencia", "baja_deuda",
+                              "sube_deuda", "es_credito")}
 
 
 def cambiar_producto(venta_id, detalle_id, cantidad, nuevo_id, cantidad_nueva,
                      precio, forma_pago="Efectivo", volver_al_stock=True,
-                     ahora=None, con=None):
+                     ahora=None, a_deuda=False, con=None):
     """Cambio: el cliente devuelve un producto y se lleva otro en su lugar.
 
     Es una devolución parcial más un producto nuevo en la misma venta. Solo se
@@ -406,7 +480,7 @@ def cambiar_producto(venta_id, detalle_id, cantidad, nuevo_id, cantidad_nueva,
         preparar(c)
         huella.preparar(c)                  # antes de escribir nada
         r = _calcular_cambio(c, venta_id, detalle_id, cantidad, nuevo_id,
-                             cantidad_nueva, precio)
+                             cantidad_nueva, precio, a_deuda)
         if r["diferencia"] != 0 and forma_pago not in FORMAS_PAGO:
             raise ValueError("Elige la forma de pago de la diferencia.")
         linea, n, nuevo = r["linea"], r["cantidad"], r["nuevo"]
@@ -438,6 +512,8 @@ def cambiar_producto(venta_id, detalle_id, cantidad, nuevo_id, cantidad_nueva,
         if actualizado != 1:
             raise ValueError(f"{nuevo['nombre']}: el stock cambió y ya no alcanza.")
 
+        if r["sube_deuda"] > 0:
+            _subir_deuda(c, venta_id, r["sube_deuda"])
         if r["diferencia"] > 0:
             c.execute("INSERT INTO venta_pagos (venta_id, fecha, forma_pago, monto) "
                       "VALUES (?, ?, ?, ?)",
@@ -448,14 +524,28 @@ def cambiar_producto(venta_id, detalle_id, cantidad, nuevo_id, cantidad_nueva,
                       (venta_id, fecha, forma_pago, -r["diferencia"]))
         c.execute("INSERT INTO devoluciones (venta_id, producto_id, fecha, "
                   "cantidad, valor, dinero, forma_pago, al_stock, "
-                  "producto_nuevo_id, cantidad_nueva, diferencia, usuario) "
-                  "VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)",
+                  "producto_nuevo_id, cantidad_nueva, diferencia, usuario, "
+                  "tipo, precio) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)",
                   (venta_id, linea["producto_id"], fecha, n, r["valor"],
                    forma_pago if r["diferencia"] else "",
                    1 if volver_al_stock else 0, nuevo["id"],
                    r["cantidad_nueva"], r["diferencia"],
-                   seguridad.nombre_usuario()))
+                   seguridad.nombre_usuario(),
+                   linea["tipo"] or "", linea["precio_unitario"]))
     return {"venta_id": venta_id, "numero": numero_venta(venta_id),
             "devuelto": r["nombre"], "cantidad": n, "nuevo": nuevo["nombre"],
             "cantidad_nueva": r["cantidad_nueva"], "valor_nuevo": r["valor_nuevo"],
-            "diferencia": r["diferencia"], "volvio_al_stock": bool(volver_al_stock)}
+            "diferencia": r["diferencia"], "sube_deuda": r["sube_deuda"],
+            "volvio_al_stock": bool(volver_al_stock)}
+
+
+def _subir_deuda(c, venta_id, monto):
+    """Suma a la última cuota que falta pagar (no cambian las fechas)."""
+    cuota = c.execute(
+        "SELECT id FROM credito_cuotas WHERE venta_id = ? AND monto > pagado "
+        "ORDER BY numero DESC LIMIT 1", (venta_id,)).fetchone()
+    if cuota is None:
+        raise ValueError("Esta venta ya no tiene cuotas por pagar: el cambio "
+                         "debe pagarse ahora («Pagado»).")
+    c.execute("UPDATE credito_cuotas SET monto = ROUND(monto + ?, 2) WHERE id = ?",
+              (monto, cuota["id"]))

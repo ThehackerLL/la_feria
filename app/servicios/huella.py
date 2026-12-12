@@ -215,15 +215,25 @@ def listar(periodo="hoy", hoy=None, limite=LIMITE, con=None):
     from app.servicios import anulaciones        # (evita un import circular)
     hoy = hoy or date.today()
     desde = _desde(periodo, hoy)
+    # Devuelto / cambiado de ESTA fila: la devolución tiene que ser del mismo
+    # producto y, si se sabe, de la misma fila (tipo y precio). Las
+    # devoluciones antiguas no guardaban la fila: esas se cruzan solo por
+    # producto, como antes.
     sql = ("SELECT h.*, "
            "EXISTS(SELECT 1 FROM anulaciones a WHERE a.venta_id = h.venta_id) "
            " AS anulada, "
            "(SELECT COALESCE(SUM(d.cantidad), 0) FROM devoluciones d "
            " WHERE d.venta_id = h.venta_id AND d.producto_id = h.producto_id "
-           " AND d.fecha >= h.fecha AND d.producto_nuevo_id IS NULL) AS devuelto, "
+           " AND d.fecha >= h.fecha AND d.producto_nuevo_id IS NULL "
+           " AND (COALESCE(d.tipo, '') = '' OR h.tipo = '' OR "
+           "      (d.tipo = h.tipo AND ABS(d.precio - h.precio) < 0.000001)) "
+           ") AS devuelto, "
            "(SELECT COALESCE(SUM(d.cantidad), 0) FROM devoluciones d "
            " WHERE d.venta_id = h.venta_id AND d.producto_id = h.producto_id "
-           " AND d.fecha >= h.fecha AND d.producto_nuevo_id IS NOT NULL) AS cambiado "
+           " AND d.fecha >= h.fecha AND d.producto_nuevo_id IS NOT NULL "
+           " AND (COALESCE(d.tipo, '') = '' OR h.tipo = '' OR "
+           "      (d.tipo = h.tipo AND ABS(d.precio - h.precio) < 0.000001)) "
+           ") AS cambiado "
            "FROM huella h ")
     args = []
     # El producto nuevo de un cambio no se lista como fila: queda anotado en la

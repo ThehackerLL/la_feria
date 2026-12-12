@@ -7,6 +7,7 @@ from pathlib import Path
 from app import config
 from app.base_datos.conexion import transaccion
 from app.base_datos.esquema import crear_tablas
+from app.servicios import huella, reportes
 from app.servicios import anulaciones, caja, clientes, inventario, ventas
 
 EF, YAPE = "Efectivo", "Yape/Plin"
@@ -378,19 +379,60 @@ class PruebasCambio(BaseDosProductos):
         self.assertEqual(self.stock(), 40)               # no se repusieron
         self.assertEqual(self.stock_gorra(), 19)
 
-    def test_credito_la_deuda_baja_y_la_diferencia_se_paga_ahora(self):
+    def _venta_credito(self):
+        """Total 300: paga 100 y debe 200 en 2 cuotas."""
         cliente = clientes.crear_cliente("Ana", "999111222")
-        vid = self.venta_de_dos([{"forma_pago": EF, "monto": 100}],
-                                cliente_id=cliente.id,
-                                credito={"cuotas": 2, "dias": 15})["venta_id"]
-        r = self.cambiar(vid, self.otro, 4, 5)           # 100 por 150
-        self.assertEqual(r["diferencia"], 150)           # la deuda baja 100, paga 150
-        d = anulaciones.detalle_venta(vid)
-        self.assertEqual((d["total"], d["pagado"], d["debe"]), (350, 250, 100))
+        return self.venta_de_dos([{"forma_pago": EF, "monto": 100}],
+                                 cliente_id=cliente.id,
+                                 credito={"cuotas": 2, "dias": 15})["venta_id"]
+
+    def _cuotas(self, vid):
         with transaccion() as con:
-            cuotas = con.execute("SELECT SUM(monto - pagado) FROM credito_cuotas "
-                                 "WHERE venta_id = ?", (vid,)).fetchone()[0]
-        self.assertEqual(cuotas, 100)
+            return con.execute("SELECT ROUND(SUM(monto - pagado), 2) FROM "
+                               "credito_cuotas WHERE venta_id = ?",
+                               (vid,)).fetchone()[0]
+
+    def test_credito_pagado_paga_solo_la_diferencia(self):
+        vid = self._venta_credito()
+        r = self.cambiar(vid, self.otro, 4, 5)           # 100 por 150
+        self.assertEqual((r["diferencia"], r["sube_deuda"]), (50, 0))
+        d = anulaciones.detalle_venta(vid)
+        self.assertEqual((d["total"], d["pagado"], d["debe"]), (350, 150, 200))
+        self.assertEqual(self._cuotas(vid), 200)         # la deuda no cambia
+
+    def test_credito_no_pagado_suma_a_la_deuda(self):
+        vid = self._venta_credito()
+        r = self.cambiar(vid, self.otro, 4, 5, a_deuda=True)   # 100 por 150
+        self.assertEqual((r["diferencia"], r["sube_deuda"]), (0, 50))
+        d = anulaciones.detalle_venta(vid)
+        self.assertEqual((d["total"], d["pagado"], d["debe"]), (350, 100, 250))
+        self.assertEqual(self._cuotas(vid), 250)
+        self.assertEqual(caja.resumen_dia()["efectivo_esperado"], 200)  # 100+100
+
+    def test_credito_lo_nuevo_vale_menos_nunca_devuelve_plata_si_debe(self):
+        vid = self._venta_credito()
+        r = self.cambiar(vid, self.otro, 4, 2)           # 100 por 60, «Pagado»
+        self.assertEqual(r["diferencia"], 0)             # no se le da plata
+        d = anulaciones.detalle_venta(vid)
+        self.assertEqual((d["total"], d["pagado"], d["debe"]), (260, 100, 160))
+
+    def test_credito_lo_nuevo_vale_menos_baja_la_deuda(self):
+        vid = self._venta_credito()
+        r = self.cambiar(vid, self.otro, 4, 2, a_deuda=True)   # 100 por 60
+        self.assertEqual(r["diferencia"], 0)             # no se devuelve plata
+        d = anulaciones.detalle_venta(vid)
+        self.assertEqual((d["total"], d["pagado"], d["debe"]), (260, 100, 160))
+        self.assertEqual(self._cuotas(vid), 160)
+
+    def test_credito_si_baja_mas_que_la_deuda_se_devuelve_el_resto(self):
+        vid = self._venta_credito()
+        self.cambiar(vid, self.producto, 10, 1, a_deuda=True)  # baja 170
+        d = anulaciones.detalle_venta(vid)
+        self.assertEqual((d["total"], d["debe"]), (130, 30))
+        r = self.cambiar(vid, self.otro, 4, 1, a_deuda=True)   # baja 70
+        self.assertEqual(r["diferencia"], -40)           # debía 30: se devuelven 40
+        d = anulaciones.detalle_venta(vid)
+        self.assertEqual((d["total"], d["debe"]), (60, 0))
 
     def test_anular_despues_de_un_cambio(self):
         vid = self.venta_de_dos([{"forma_pago": EF, "monto": 300}])["venta_id"]
@@ -412,3 +454,89 @@ class PruebasCambio(BaseDosProductos):
 
 if __name__ == "__main__":
     unittest.main()
+
+class PruebasReportesCuadranConCaja(BaseDosProductos):
+    """Reportes cuenta el dinero igual que la caja (cobros y devoluciones)."""
+
+    def cobrado(self):
+        return reportes.resumen_periodo("hoy")["cobrado_total"]
+
+    def neto_caja(self):
+        r = caja.resumen_dia()
+        return round(r["cobrado_total"] - r["devuelto_total"], 2)
+
+    def test_devolucion_parcial_resta_lo_devuelto(self):
+        v = self.venta_de_dos([{"forma_pago": EF, "monto": 300}])
+        vid = v["venta_id"]
+        anulaciones.devolver_producto(vid, self.linea(vid, self.producto)["id"], 10)
+        self.assertEqual(self.cobrado(), 100)        # entraron 300, salieron 200
+        self.assertEqual(self.cobrado(), self.neto_caja())
+
+    def test_venta_anulada_el_mismo_dia_queda_en_cero(self):
+        v = self.venta_de_dos([{"forma_pago": EF, "monto": 300}])
+        anulaciones.anular_venta(v["venta_id"], "error")
+        self.assertEqual(self.cobrado(), 0)
+        self.assertEqual(self.cobrado(), self.neto_caja())
+
+    def test_venta_de_otro_dia_anulada_hoy_resta_hoy(self):
+        v = self.venta_de_dos([{"forma_pago": EF, "monto": 300}])
+        self.mover_a_dia_pasado(v["venta_id"])
+        anulaciones.anular_venta(v["venta_id"], "error")
+        self.assertEqual(self.cobrado(), -300)       # hoy salieron 300
+        self.assertEqual(self.cobrado(), self.neto_caja())
+
+
+class PruebasHuellaPorFila(BaseTest):
+    """El mismo producto en dos filas (unidad y por mayor): la devolución se
+    marca solo en la fila de donde salió."""
+
+    def test_devolver_de_unidad_no_marca_la_de_por_mayor(self):
+        v = ventas.registrar_venta(
+            [{"producto_id": self.producto.id, "cantidad": 2, "tipo": "unidad",
+              "precio": 20},
+             {"producto_id": self.producto.id, "cantidad": 12, "tipo": "mayor",
+              "precio": 15}],
+            [{"forma_pago": EF, "monto": 220}])
+        vid = v["venta_id"]
+        linea = next(l for l in anulaciones.detalle_venta(vid)["lineas"]
+                     if l["tipo"] == "unidad")
+        anulaciones.devolver_producto(vid, linea["id"], 1)
+        filas = {f["tipo"]: f for f in huella.listar("hoy")
+                 if f["venta_id"] == vid}
+        self.assertEqual(filas["unidad"]["unid_anuladas"], 1)
+        self.assertEqual(filas["mayor"]["unid_anuladas"], 0)      # antes salía 1
+        self.assertEqual(filas["mayor"]["estado"], "-")
+        self.assertEqual(sum(f["unid_anuladas"] for f in filas.values()), 1)
+
+
+class PruebasBuscarVentas(BaseDosProductos):
+    def test_buscar_por_producto_monto_y_numero(self):
+        polos = self.vender(2, [{"forma_pago": EF, "monto": 40}])        # S/ 40
+        mixta = self.venta_de_dos([{"forma_pago": EF, "monto": 300}])    # polo + short
+        def numeros(texto):
+            return {f["id"] for f in anulaciones.listar_ventas(texto=texto)}
+        self.assertEqual(numeros("short"), {mixta["venta_id"]})
+        self.assertEqual(numeros("polo"), {polos["venta_id"], mixta["venta_id"]})
+        self.assertEqual(numeros("40"), {polos["venta_id"]})
+        self.assertEqual(numeros("S/ 300.00"), {mixta["venta_id"]})
+        self.assertEqual(numeros(f"V-{polos['venta_id']:06d}"), {polos["venta_id"]})
+        self.assertEqual(numeros("pantalon"), set())     # palabra que no está
+
+
+class PruebasOrdenCreditos(BaseTest):
+    def test_el_credito_mas_nuevo_va_primero(self):
+        from app.servicios import creditos
+        ids = []
+        for i, fecha in enumerate(["2026-01-05 10:00:00", "2026-03-01 09:00:00",
+                                   "2026-02-10 18:00:00"]):
+            cliente = clientes.crear_cliente(f"Cliente {i}", f"90000000{i}")
+            vid = self.vender(1, [{"forma_pago": EF, "monto": 5}],
+                              cliente_id=cliente.id,
+                              credito={"cuotas": 2, "dias": 15})["venta_id"]
+            self.mover_a_dia_pasado(vid, fecha)
+            ids.append(vid)
+        nuevo = self.vender(1, [{"forma_pago": EF, "monto": 5}],      # hoy
+                            cliente_id=clientes.crear_cliente("Hoy", "911111111").id,
+                            credito={"cuotas": 2, "dias": 15})["venta_id"]
+        orden = [c["venta_id"] for c in creditos.listar_creditos()]
+        self.assertEqual(orden, [nuevo, ids[1], ids[2], ids[0]])

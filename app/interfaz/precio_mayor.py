@@ -30,6 +30,7 @@ class CampoPrecioMayor(ctk.CTkFrame):
         (para columnas angostas, como en Compras)."""
         super().__init__(padre, fg_color="transparent")
         self._exacto = None            # (texto, modo, precio por unidad exacto)
+        self._al_cambiar = None        # aviso opcional al cambiar Unidad/Docena
         self._costo = self._unidad = lambda: None
         arriba = ctk.CTkFrame(self, fg_color="transparent")
         arriba.pack(fill="x")
@@ -147,6 +148,12 @@ class CampoPrecioMayor(ctk.CTkFrame):
             self.poner(unidad, nuevo)
         else:
             self.revisar()
+        if self._al_cambiar:
+            self._al_cambiar(nuevo)
+
+    def al_cambiar_modo(self, funcion):
+        """funcion(modo) se llama cuando se aprieta Unidad o Docena."""
+        self._al_cambiar = funcion
 
     def revisar(self):
         """Escribe debajo la otra cuenta y, si hace falta, un aviso."""

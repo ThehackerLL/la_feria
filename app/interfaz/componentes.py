@@ -203,8 +203,9 @@ class Tabla(ctk.CTkFrame):
         """La barra de desplazamiento pide 200 px de alto: se acorta para que
         una tabla corta mida solo sus filas (útil en paneles angostos)."""
         for hijo in self.winfo_children():
-            if isinstance(hijo, ctk.CTkScrollbar):
-                hijo.configure(height=60)
+            if (isinstance(hijo, ctk.CTkScrollbar)
+                    and hijo.cget("orientation") == "vertical"):
+                hijo.configure(height=60)     # la horizontal no se toca
         return self
 
     def _mover_x(self, inicio, fin):
@@ -257,42 +258,217 @@ _TIPOS_ALERTA = {
 }
 
 
-class Alerta(ctk.CTkFrame):
-    """Franja de mensaje dentro de la pantalla.
+SEGUNDOS_ALERTA = {"ok": 2.5, "error": 4}   # cuánto se ve cada mensaje
+ANCHO_AVISO = 440                            # el aviso flotante (arriba a la derecha)
+_MARCO_AVISO = 84    # lo que ocupan el icono, la ✕ y sus márgenes dentro del aviso
+_ICONO_ALERTA = {"error": "Aviso error", "aviso": "Aviso atención", "ok": "Aviso ok"}
 
-    Se coloca UNA vez con pack(fill="x") donde deba aparecer. Mientras no hay
-    mensaje no ocupa espacio.
+
+# Lo que el aviso flotante nunca debe tapar (en pestañas sin tarjetas arriba)
+_INTERACTIVOS = (ctk.CTkButton, ctk.CTkEntry, ctk.CTkOptionMenu, ctk.CTkComboBox,
+                 ctk.CTkCheckBox, ctk.CTkSegmentedButton, ctk.CTkTextbox,
+                 ttk.Treeview)
+
+
+def _interactivos(widget, salvo):
+    """Botones, casillas y listas que hay dentro de `widget` (sin entrar en ellos)."""
+    for hijo in widget.winfo_children():
+        if hijo is salvo:
+            continue
+        if isinstance(hijo, _INTERACTIVOS):
+            yield hijo
+        else:
+            yield from _interactivos(hijo, salvo)
+
+
+def _fila_de_tarjetas(zona):
+    """La fila de tarjetas de arriba de la pestaña que se ve, o None si esa
+    pestaña no empieza con tarjetas (el aviso se alinea con ella)."""
+    for pantalla in zona.pack_slaves():
+        hijos = pantalla.pack_slaves()
+        if not hijos:
+            continue
+        fila = hijos[0]
+        if type(fila).__name__ == "FranjaIndicadores" or any(
+                isinstance(c, TarjetaResumen) for c in fila.winfo_children()):
+            return fila
+    return None
+
+
+class Alerta(ctk.CTkFrame):
+    """Mensaje para el usuario (verde = bien, amarillo = atención, rojo = error).
+
+    En la ventana principal es un AVISO FLOTANTE arriba a la derecha, encima
+    de las tarjetas y del mismo alto que ellas: no empuja nada, así los botones
+    de abajo se ven siempre aunque la ventana sea chica. Se quita solo (ver
+    SEGUNDOS_ALERTA), con la ✕ o haciéndole clic, y se esconde si se cambia de
+    pestaña. En los diálogos es una franja dentro del diálogo, como siempre.
+
+    Se coloca UNA vez con pack(fill="x") (o grid) donde iría la franja;
+    mientras no hay mensaje no ocupa espacio.
     """
 
     def __init__(self, padre):
         super().__init__(padre, height=0, fg_color="transparent")
+        # La franja de los diálogos
         self._banda = ctk.CTkFrame(self, corner_radius=e.RADIO)
         self._texto = ctk.CTkLabel(self._banda, text="", anchor="w",
                                    justify="left", wraplength=700,
                                    font=ctk.CTkFont(weight="bold"))
         self._texto.pack(fill="x", padx=14, pady=8)
         self._pendiente = None
+        self._vigia = None
+        self._flotante = None        # el aviso flotante (se crea la 1.ª vez)
+        self._iconos = {}
 
+    # ------------------------------------------------------------- uso
     def mostrar(self, mensaje, tipo="error", segundos=None):
-        """Muestra el mensaje. Si es de éxito se oculta solo a los 5 s."""
-        fondo, texto = _TIPOS_ALERTA[tipo]
-        self._banda.configure(fg_color=fondo)
-        self._texto.configure(text=mensaje, text_color=texto)
-        self._banda.pack(fill="x", pady=(0, e.ESPACIO))
-        if self._pendiente:
-            self.after_cancel(self._pendiente)
-            self._pendiente = None
-        if segundos is None and tipo == "ok":
-            segundos = 2.5
+        """Muestra el mensaje. Se oculta solo: los de éxito a los 2.5 s y los
+        de error a los 4 s. `segundos` cambia ese tiempo."""
+        fondo, color = _TIPOS_ALERTA[tipo]
+        self._cancelar()
+        zona = getattr(self.winfo_toplevel(), "zona_avisos", None)
+        if zona is not None:
+            self._mostrar_flotante(zona, mensaje, tipo, fondo, color)
+        else:
+            self._banda.configure(fg_color=fondo)
+            self._texto.configure(text=mensaje, text_color=color)
+            self._banda.pack(fill="x", pady=(0, e.ESPACIO))
+        if segundos is None:
+            segundos = SEGUNDOS_ALERTA.get(tipo)
         if segundos:
             self._pendiente = self.after(int(segundos * 1000), self.ocultar)
 
     def ocultar(self):
-        if self._pendiente:
-            self.after_cancel(self._pendiente)
-            self._pendiente = None
+        self._cancelar()
+        if self._flotante is not None:
+            self._flotante.place_forget()
         self._banda.pack_forget()
         self.configure(height=0)   # Tk no encoge solo el contenedor
+
+    # ------------------------------------------------------------- flotante
+    def _cancelar(self):
+        for tarea in (self._pendiente, self._vigia):
+            if tarea:
+                self.after_cancel(tarea)
+        self._pendiente = self._vigia = None
+
+    def _crear_flotante(self, zona):
+        f = ctk.CTkFrame(zona, width=ANCHO_AVISO, corner_radius=e.RADIO,
+                         border_width=1)
+        # Relleno invisible: le da al aviso el alto de las tarjetas
+        self._relleno = tk.Frame(f, width=1, height=1, highlightthickness=0)
+        self._relleno.pack(side="left", padx=(1, 0), pady=1)
+        self._f_icono = ctk.CTkLabel(f, text="", width=24)
+        self._f_icono.pack(side="left", padx=(12, 8))
+        self._f_cerrar = ctk.CTkLabel(f, text="✕", width=24, cursor="hand2",
+                                      font=ctk.CTkFont(weight="bold"))
+        self._f_cerrar.pack(side="right", padx=(4, 10))
+        self._f_texto = ctk.CTkLabel(f, text="", anchor="w", justify="left",
+                                     wraplength=ANCHO_AVISO - 92,
+                                     font=ctk.CTkFont(weight="bold"))
+        self._f_texto.pack(side="left", fill="x", expand=True, pady=10)
+        for parte in (f, self._f_icono, self._f_texto, self._f_cerrar):
+            parte.bind("<Button-1>", lambda _ev: self.ocultar())   # clic = cerrar
+        self._flotante = f
+
+    def _mostrar_flotante(self, zona, mensaje, tipo, fondo, color):
+        if self._flotante is None:
+            self._crear_flotante(zona)
+        if tipo not in self._iconos:
+            self._iconos[tipo] = iconos.icono(_ICONO_ALERTA[tipo], color, tamano=20)
+        f = self._flotante
+        f.configure(fg_color=fondo, border_color=color)
+        self._f_icono.configure(fg_color=fondo, image=self._iconos[tipo])
+        self._f_texto.configure(fg_color=fondo, text=mensaje, text_color=color)
+        self._f_cerrar.configure(fg_color=fondo, text_color=color)
+        escala = f._get_widget_scaling()
+        fila = _fila_de_tarjetas(zona)
+        if fila is not None:
+            # Encima de tarjetas ENTERAS (la última o las dos últimas): mismo
+            # alto que ellas y el borde izquierdo en el borde de una tarjeta,
+            # así nunca deja una cifra cortada a la mitad.
+            tarjetas = sorted((t for t in fila.winfo_children() if t.winfo_ismapped()),
+                              key=lambda t: t.winfo_rootx())
+            derecha = fila.winfo_rootx() + fila.winfo_width()
+            natural = min(self._f_texto.cget("font").measure(mensaje) + _MARCO_AVISO,
+                          ANCHO_AVISO)
+            izquierda = derecha
+            for tarjeta in reversed(tarjetas):
+                izquierda = tarjeta.winfo_rootx()
+                if (derecha - izquierda) / escala >= natural - 40:
+                    break
+            texto = (derecha - izquierda) / escala - _MARCO_AVISO
+            self._f_texto.configure(width=texto, wraplength=texto)
+            alto = fila.winfo_height()
+            # Margen de arriba y abajo: 10, o menos si el texto es largo, para
+            # que el aviso no se pase del alto de las tarjetas.
+            self._f_texto.update_idletasks()
+            libre = (alto - 2 - self._f_texto.winfo_reqheight()) / 2 / escala
+            self._f_texto.pack_configure(pady=max(2, min(10, libre)))
+            y = fila.winfo_rooty() - zona.winfo_rooty()
+        else:
+            # Sin tarjetas: bajito (alto de un botón) y sin tapar botones.
+            self._f_texto.configure(width=0, wraplength=ANCHO_AVISO - _MARCO_AVISO - 8)
+            self._f_texto.pack_configure(pady=5)
+            alto = round(e.ALTO_CONTROL * escala)
+            y = 0
+        self._relleno.configure(height=max(alto - 2, 1), bg=fondo)
+        f.place(relx=1.0, x=0, y=y / escala, anchor="ne")
+        f.lift()
+        if fila is None:
+            self._apartar(zona, y, escala)
+        self._vigia = self.after(200, self._vigilar)
+
+    def _apartar(self, zona, y, escala):
+        """Si el aviso cae encima de un botón, casilla o lista: primero lo
+        corre a la izquierda, en la misma fila (si hay lugar libre); si no,
+        lo baja hasta que quede libre."""
+        f = self._flotante
+        pantalla = next(iter(zona.pack_slaves()), None)
+        if pantalla is None:
+            return
+        f.update_idletasks()
+        ancho, alto = f.winfo_reqwidth(), f.winfo_reqheight()
+        izquierda, arriba = zona.winfo_rootx(), zona.winfo_rooty()
+        derecha = izquierda + zona.winfo_width()
+        espacio = round(6 * escala)
+
+        def choques(x0, y0):
+            return [w for w in _interactivos(pantalla, f) if w.winfo_viewable()
+                    and w.winfo_rootx() < x0 + ancho
+                    and w.winfo_rootx() + w.winfo_width() > x0
+                    and w.winfo_rooty() < y0 + alto
+                    and w.winfo_rooty() + w.winfo_height() > y0]
+
+        estorban = choques(derecha - ancho, arriba + y)
+        if not estorban:
+            return
+        # 1) A la izquierda de lo que estorba, en la misma fila
+        borde = min(w.winfo_rootx() for w in estorban) - espacio
+        if borde - ancho >= izquierda and not choques(borde - ancho, arriba + y):
+            f.place(relx=1.0, x=-(derecha - borde) / escala, y=y / escala,
+                    anchor="ne")
+            return
+        # 2) Más abajo, pegado a la derecha
+        for _ in range(5):
+            y = max(w.winfo_rooty() + w.winfo_height() for w in estorban) - arriba + espacio
+            f.place(relx=1.0, x=0, y=y / escala, anchor="ne")
+            estorban = choques(derecha - ancho, arriba + y)
+            if not estorban:
+                return
+
+    def _vigilar(self):
+        """Si se cambió de pestaña (la pantalla ya no se ve), se esconde."""
+        self._vigia = None
+        try:
+            visible = self.master.winfo_viewable()
+        except tk.TclError:
+            return
+        if not visible:
+            self.ocultar()
+        else:
+            self._vigia = self.after(200, self._vigilar)
 
 
 # ---------------------------------------------------------------- ventanas

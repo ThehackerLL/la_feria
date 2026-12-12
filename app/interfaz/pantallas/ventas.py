@@ -591,11 +591,16 @@ class PantallaVentas(ctk.CTkFrame):
         derecha = ctk.CTkFrame(cuerpo, fg_color="transparent")
         derecha.grid(row=0, column=1, sticky="nsew")
 
-        ctk.CTkLabel(derecha, text="Venta actual", anchor="w",
+        # Título y tabla dentro de un mismo recuadro, como «Agregar producto»:
+        # así los dos recuadros empiezan a la misma altura.
+        recuadro = ctk.CTkFrame(derecha, border_width=1,
+                                border_color=e.COLOR_BORDE)
+        recuadro.pack(fill="both", expand=True)
+        ctk.CTkLabel(recuadro, text="Venta actual", anchor="w",
                      font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")
-                     ).pack(fill="x", pady=(0, e.ESPACIO))
-        self.tabla = Tabla(derecha, COLUMNAS_LINEAS, alto=6)   # crece si hay espacio
-        self.tabla.pack(fill="both", expand=True)
+                     ).pack(fill="x", padx=16, pady=(14, 6))
+        self.tabla = Tabla(recuadro, COLUMNAS_LINEAS, alto=6)  # crece si hay espacio
+        self.tabla.pack(fill="both", expand=True, padx=16, pady=(0, 16))
         self.tabla.al_elegir(lambda _id: self._boton_quitar.configure(
             state="normal"))
 

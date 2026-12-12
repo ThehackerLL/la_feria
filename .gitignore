@@ -41,3 +41,6 @@ build/
 dist/
 instalador/
 *.spec
+# Registro de errores y candado de «programa abierto» (son de cada PC)
+datos/errores/
+datos/programa.abierto

@@ -79,7 +79,8 @@ class PantallaProveedores(ctk.CTkFrame):
         self.alerta.pack(fill="x")
         self._cuerpo = ctk.CTkFrame(self, fg_color="transparent")
         self._cuerpo.pack(fill="both", expand=True)
-        self._cuerpo.grid_columnconfigure(0, weight=1)
+        # Misma grilla que las 3 tarjetas: la lista ocupa 2 y el panel 1
+        self._cuerpo.grid_columnconfigure((0, 1, 2), weight=1, uniform="tarjeta")
         self._cuerpo.grid_rowconfigure(0, weight=1)
         self._crear_lista()
         self._crear_detalle()
@@ -104,14 +105,23 @@ class PantallaProveedores(ctk.CTkFrame):
 
     # ------------------------------------------------------------------ lista
     def _crear_lista(self):
-        izquierda = ctk.CTkFrame(self._cuerpo, fg_color="transparent")
-        izquierda.grid(row=0, column=0, sticky="nsew")
+        # Buscador y tabla en un mismo recuadro, que empieza a la misma altura
+        # que el panel de la derecha. Sin ancho propio (no deforma la grilla).
+        izquierda = ctk.CTkFrame(self._cuerpo, width=1, height=1,
+                                 border_width=1, border_color=e.COLOR_BORDE)
+        izquierda.grid(row=0, column=0, columnspan=2, sticky="nsew",
+                       padx=(0, e.ESPACIO // 2))
+        izquierda.pack_propagate(False)
 
         barra = ctk.CTkFrame(izquierda, fg_color="transparent")
-        barra.pack(fill="x", pady=(0, e.ESPACIO))
+        barra.pack(fill="x", padx=16, pady=(12, e.ESPACIO))
         self.buscador = Campo(barra, "Buscar", ancho=320,
                               ayuda="Nombre, teléfono o rubro")
         self.buscador.pack(side="left")
+        # «Buscar» es el título del recuadro: en negrita, como los demás títulos
+        self.buscador.winfo_children()[0].configure(
+            text_color=e.COLOR_TEXTO,
+            font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold"))
         self.buscador.al_escribir(self.refrescar)
         boton(barra, "Proveedor nuevo", self._nuevo, "principal",
               ancho=150).pack(side="right", pady=(18, 0))
@@ -119,9 +129,9 @@ class PantallaProveedores(ctk.CTkFrame):
                                       text_color=e.COLOR_TEXTO_SUAVE)
         self._contador.pack(side="right", padx=14, pady=(18, 0))
 
-        self.tabla = Tabla(izquierda, COLUMNAS, alto=14)
+        self.tabla = Tabla(izquierda, COLUMNAS, alto=6, scroll_x=True)
         self.tabla.arbol.tag_configure("suave", foreground=e.COLOR_TEXTO_SUAVE)
-        self.tabla.pack(fill="both", expand=True)
+        self.tabla.pack(fill="both", expand=True, padx=16, pady=(0, 16))
 
     def refrescar(self):
         """Vuelve a leer la base de datos y dibuja tarjetas, lista y detalle."""
@@ -167,9 +177,9 @@ class PantallaProveedores(ctk.CTkFrame):
     # ---------------------------------------------------------------- detalle
     def _crear_detalle(self):
         panel = MarcoDesplazable(
-            self._cuerpo, width=ANCHO_DETALLE, fg_color=e.COLOR_TARJETA,
+            self._cuerpo, width=1, fg_color=e.COLOR_TARJETA,
             border_width=1, border_color=e.COLOR_BORDE)
-        panel.grid(row=0, column=1, sticky="ns", padx=(e.MARGEN, 0))
+        panel.grid(row=0, column=2, sticky="nsew", padx=(e.ESPACIO // 2, 0))
 
         self._vacio = ctk.CTkLabel(
             panel, text="Elige un proveedor de la lista para ver sus datos,\n"
@@ -179,11 +189,11 @@ class PantallaProveedores(ctk.CTkFrame):
 
         self._detalle = ctk.CTkFrame(panel, fg_color="transparent")
         self._titulo = ctk.CTkLabel(
-            self._detalle, text="", anchor="w", justify="left", wraplength=500,
+            self._detalle, text="", anchor="w", justify="left", wraplength=340,
             font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold"))
         self._titulo.pack(fill="x", padx=8, pady=(4, 0))
         self._datos = ctk.CTkLabel(self._detalle, text="", anchor="w",
-                                   justify="left", wraplength=500,
+                                   justify="left", wraplength=340,
                                    text_color=e.COLOR_TEXTO_SUAVE)
         self._datos.pack(fill="x", padx=8, pady=(0, 6))
         acciones = ctk.CTkFrame(self._detalle, fg_color="transparent")
@@ -222,14 +232,15 @@ class PantallaProveedores(ctk.CTkFrame):
         ctk.CTkLabel(self._con_deuda, text="Compras a crédito que debes",
                      anchor="w", font=ctk.CTkFont(weight="bold")
                      ).pack(fill="x", padx=8, pady=(0, 2))
-        self.t_deudas = Tabla(self._con_deuda, COLUMNAS_DEUDAS, alto=3).solo_sus_filas()
+        self.t_deudas = Tabla(self._con_deuda, COLUMNAS_DEUDAS, alto=3, scroll_x=True).solo_sus_filas()
         self.t_deudas.pack(fill="x", padx=8)
         self.t_deudas.al_elegir(lambda id_: self._mostrar_compra(int(id_)))
 
         self._sub = ctk.CTkLabel(self._con_deuda, text="", anchor="w",
+                                 justify="left", wraplength=340,
                                  text_color=e.COLOR_TEXTO_SUAVE)
         self._sub.pack(fill="x", padx=8, pady=(10, 2))
-        self.t_cuotas = Tabla(self._con_deuda, COLUMNAS_CUOTAS, alto=4).solo_sus_filas()
+        self.t_cuotas = Tabla(self._con_deuda, COLUMNAS_CUOTAS, alto=4, scroll_x=True).solo_sus_filas()
         self.t_cuotas.arbol.tag_configure(
             "ok", background=e.COLOR_OK_FONDO, foreground=e.COLOR_OK)
         self.t_cuotas.pack(fill="x", padx=8)
@@ -269,10 +280,10 @@ class PantallaProveedores(ctk.CTkFrame):
             self._v_compras, text="", anchor="w",
             text_color=e.COLOR_TEXTO_SUAVE)
         self._resumen_compras.pack(fill="x", padx=8, pady=(0, 4))
-        self.t_comprado = Tabla(self._v_compras, COLUMNAS_COMPRADO, alto=10)
+        self.t_comprado = Tabla(self._v_compras, COLUMNAS_COMPRADO, alto=10, scroll_x=True)
         self.t_comprado.pack(fill="x", padx=8, pady=(0, 6))
         ctk.CTkLabel(
-            self._v_compras, anchor="w", justify="left", wraplength=500,
+            self._v_compras, anchor="w", justify="left", wraplength=340,
             text="Aquí salen las compras hechas con este proveedor guardado.",
             text_color=e.COLOR_TEXTO_SUAVE, font=ctk.CTkFont(size=e.TAM_PEQUENO)
         ).pack(fill="x", padx=8, pady=(0, 8))

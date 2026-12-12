@@ -22,6 +22,10 @@ _LIENZO = 64          # se dibuja grande y CustomTkinter lo achica (se ve nítid
 
 # Código del dibujo en la fuente de Windows, por pestaña.
 GLIFOS = {
+    # Iconos del aviso flotante (componentes.Alerta)
+    "Aviso error": 0xEA39,       # ✕ dentro de un círculo
+    "Aviso atención": 0xE7BA,    # triángulo con «!»
+    "Aviso ok": 0xE930,          # ✓ dentro de un círculo
     # Botones de periodo (Gastos, Huella digital, Reportes, Movimiento)
     "periodo hoy": 0xE8BF,       # calendario de un día
     "periodo 7 días": 0xE8C0,    # calendario por semanas
@@ -73,6 +77,12 @@ GLIFOS = {
     "Entradas correctas": 0xE73E,
     "Cambios hechos": 0xE70F,
     "Señales": 0xE814,
+    "Gravedad alta": 0xE814,
+    "Acción": 0xE890,                       # ojo: lo que hizo el vendedor
+    "Productos quitados": 0xE74D,           # tacho
+    "Precios bajados": 0xE74B,              # flecha hacia abajo
+    "Descuentos": "S/",
+    "Ventas descartadas": 0xE711,           # X
     "Número de ventas": 0xE9F9,              # Reportes
     "Ganancia bruta": 0xEAFC,
     "Gastos": 0xE8C7,

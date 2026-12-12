@@ -2,7 +2,9 @@
 cuadra, sobra o falta dinero.
 
 Se usa para cerrar el día de hoy y también para un día anterior que se olvidó
-cerrar (en ese caso además se puede «cerrar sin contar»).
+cerrar (en ese caso además se puede «cerrar sin contar»). Esa ventana es la
+de Caja y reportes (la del dueño). En Ventas el vendedor cierra «a ciegas»
+(`cerrar_a_ciegas`): escribe lo que hay en el cajón sin ver el esperado.
 """
 import customtkinter as ctk
 
@@ -146,5 +148,92 @@ def cerrar_caja(padre, fecha, esperado, anterior=False):
     o None si se cancela. `anterior=True` es para un día que se olvidó cerrar.
     """
     dialogo = _DialogoCerrarCaja(padre, fecha, esperado, anterior)
+    padre.wait_window(dialogo)
+    return dialogo.resultado
+
+# ------------------------------------------------------------ cierre a ciegas
+class _DialogoCierreCiego(ctk.CTkToplevel):
+    """Cierre que hace el vendedor desde Ventas: escribe el efectivo que hay en
+    el cajón, SIN ver cuánto debería haber ni si falta o sobra. El resultado
+    (cuadra / faltan / sobran) solo lo ve el dueño en Caja y reportes."""
+
+    def __init__(self, padre, fecha, anterior):
+        super().__init__(padre)
+        self.resultado = False         # True si la caja quedó cerrada
+        self._fecha, self._anterior = fecha, anterior
+        titulo = (f"Cerrar la caja del {fecha_corta(fecha)}" if anterior
+                  else "Cerrar la caja de hoy")
+        self.title(titulo)
+        self.resizable(False, False)
+        self.configure(fg_color=e.COLOR_FONDO)
+        cuerpo = ctk.CTkFrame(self)
+        cuerpo.pack(fill="both", expand=True, padx=e.MARGEN, pady=e.MARGEN)
+        ctk.CTkLabel(cuerpo, text=titulo, anchor="w",
+                     font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")
+                     ).pack(fill="x", padx=18, pady=(16, 2))
+        if anterior:
+            ctk.CTkLabel(
+                cuerpo, anchor="w", justify="left", wraplength=360,
+                text_color=e.COLOR_AVISO, font=ctk.CTkFont(weight="bold"),
+                text="Esa caja quedó sin cerrar. Ciérrala antes de abrir la "
+                     "de hoy.").pack(fill="x", padx=18, pady=(0, 4))
+        ctk.CTkLabel(cuerpo, anchor="w", justify="left", wraplength=360,
+                     text_color=e.COLOR_TEXTO_SUAVE,
+                     text="Cuenta los billetes y monedas del cajón y escribe "
+                          "cuánto hay.").pack(fill="x", padx=18, pady=(0, 8))
+        self.f_contado = Campo(cuerpo, "¿Cuánto efectivo hay en el cajón?",
+                               ayuda="0.00", ancho=360)
+        self.f_contado.pack(fill="x", padx=18)
+        self.f_contado.al_enter(self._cerrar)
+        self._error = ctk.CTkLabel(cuerpo, text="", anchor="w", justify="left",
+                                   wraplength=360, text_color=e.COLOR_PELIGRO,
+                                   font=ctk.CTkFont(weight="bold"))
+        self._error.pack(fill="x", padx=18, pady=(6, 0))
+        pie = ctk.CTkFrame(cuerpo, fg_color="transparent")
+        pie.pack(fill="x", padx=18, pady=(8, 16))
+        boton(pie, "Cerrar caja", self._cerrar, "ok", ancho=130).pack(side="right")
+        boton(pie, "Cancelar", self._cancelar, "secundario",
+              ancho=100).pack(side="right", padx=(0, 8))
+        self.protocol("WM_DELETE_WINDOW", self._cancelar)
+        self.bind("<Escape>", lambda _ev: self._cancelar())
+        self._centrar(padre)
+        self.f_contado.foco()
+
+    _centrar = _DialogoCerrarCaja._centrar
+    _terminar = _DialogoCerrarCaja._terminar
+
+    def _cancelar(self):
+        self._terminar(False)
+
+    def _cerrar(self):
+        from app.interfaz.componentes import confirmar
+        from app.servicios import caja
+        if not self.f_contado.obtener().strip():
+            self._error.configure(text="Escribe cuánto efectivo hay en el cajón.")
+            return
+        try:
+            contado = a_numero(self.f_contado.obtener(), "Efectivo del cajón")
+        except ValueError as error:
+            self._error.configure(text=str(error))
+            return
+        aviso_hoy = ("" if self._anterior else
+                     "\n\nDespués de cerrarla ya no se podrá vender hasta mañana.")
+        if not confirmar(self, "Cerrar caja",
+                         f"Vas a cerrar la caja con {moneda(contado)} en "
+                         f"efectivo. Esto no se puede deshacer.{aviso_hoy}",
+                         texto_si="Cerrar caja"):
+            return
+        try:
+            caja.cerrar_dia(contado, self._fecha)
+        except ValueError as error:
+            self._error.configure(text=str(error))
+            return
+        self._terminar(True)
+
+
+def cerrar_a_ciegas(padre, fecha, anterior=False):
+    """El vendedor cierra la caja contando el efectivo, sin ver el esperado.
+    Devuelve True si quedó cerrada (False si canceló)."""
+    dialogo = _DialogoCierreCiego(padre, fecha, anterior)
     padre.wait_window(dialogo)
     return dialogo.resultado

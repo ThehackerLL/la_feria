@@ -239,6 +239,15 @@ def abrir_dia(apertura, hoy=None, con=None):
         if previo:
             raise ValueError("La caja de hoy ya está abierta." if previo["estado"] == ABIERTA
                              else "La caja de hoy ya fue cerrada.")
+        # Un día anterior que quedó abierto se cierra primero (contando el
+        # efectivo): así ningún día queda sin cuadrar.
+        pendiente = c.execute(
+            "SELECT fecha FROM caja_dias WHERE estado = ? AND fecha < ? "
+            "ORDER BY fecha LIMIT 1", (ABIERTA, f)).fetchone()
+        if pendiente:
+            a, m, d = pendiente["fecha"].split("-")
+            raise ValueError(f"Primero cierra la caja del {d}/{m}/{a}: quedó "
+                             "sin cerrar.")
         c.execute("INSERT INTO caja_dias (fecha, apertura, abrio) VALUES (?, ?, ?)",
                   (f, monto, seguridad.nombre_usuario()))
         return _fila_dia(c.execute("SELECT * FROM caja_dias WHERE fecha = ?",

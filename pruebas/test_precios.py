@@ -95,5 +95,37 @@ class PruebasCostoExacto(BaseTest):
         self.assertEqual((v["total"], v["ganancia"]), (110.0, 10.0))
 
 
+
+class PruebasCajaCerrada(BaseTest):
+    def _vender(self):
+        p = inventario.crear_producto("Polo", "Polos", costo=10,
+                                      precio_unidad=20, stock=5)
+        return ventas.registrar_venta(
+            [{"producto_id": p.id, "cantidad": 1, "tipo": "unidad", "precio": 20}],
+            [{"forma_pago": "Efectivo", "monto": 20}])
+
+    def test_sin_abrir_la_caja_no_se_vende(self):
+        with self.assertRaises(ValueError) as error:
+            self._vender()
+        self.assertIn("abre la caja", str(error.exception))
+
+    def test_con_la_caja_abierta_si(self):
+        caja.abrir_dia(0)
+        self.assertEqual(self._vender()["total"], 20)
+
+
+class PruebasDiaSinCerrar(BaseTest):
+    def test_no_se_abre_hoy_si_ayer_quedo_abierta(self):
+        caja.abrir_dia(0, hoy="2026-12-08")
+        with self.assertRaises(ValueError) as error:
+            caja.abrir_dia(0, hoy="2026-12-09")
+        self.assertIn("08/12/2026", str(error.exception))
+
+    def test_al_cerrar_ayer_ya_se_abre_hoy(self):
+        caja.abrir_dia(50, hoy="2026-12-08")
+        r = caja.cerrar_dia(30, hoy="2026-12-08", nota="faltó")
+        self.assertEqual(r["diferencia"], -20)          # lo ve el dueño
+        self.assertEqual(caja.abrir_dia(30, hoy="2026-12-09")["apertura"], 30)
+
 if __name__ == "__main__":
     unittest.main()

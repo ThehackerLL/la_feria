@@ -34,14 +34,16 @@ COLUMNAS_DINERO = [
     ("concepto", "", 200, "w", True),
     ("monto", "Monto", 110, "e"),
 ]
+# La fecha con su día de la semana (se estira con la ventana).
 COLUMNAS_DIAS = [
-    ("fecha", "Fecha", 90, "w", True),
+    ("fecha", "Fecha", 120, "w", True),
     ("ventas", "Ventas", 60, "e"),
     ("vendido", "Vendido", 95, "e"),
-    ("ganancia", "Ganancia", 95, "e"),
-    ("gastos", "Gastos", 85, "e"),
-    ("neta", "Neta", 95, "e"),
+    ("ganancia", "Ganancia", 90, "e"),
+    ("gastos", "Gastos", 80, "e"),
+    ("neta", "Neta", 90, "e"),
 ]
+_DIAS_SEMANA = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
 
 
 def _sin_barra(tabla):
@@ -52,11 +54,21 @@ def _sin_barra(tabla):
 
 
 def _cambio(valor):
+    """'▲ 18.3%' (subió), '▼ 12.0%' (bajó), '= 0%' o '—' (antes no había)."""
     if valor is None:
         return "—"
     if valor == 0:
-        return "0%"
-    return f"+{valor:.1f}%" if valor > 0 else f"−{abs(valor):.1f}%"
+        return "= 0%"
+    return f"▲ {valor:.1f}%" if valor > 0 else f"▼ {abs(valor):.1f}%"
+
+
+def _color_cambio(valor, al_reves=False):
+    """Verde si mejoró, rojo si empeoró. al_reves: en los gastos, subir es malo."""
+    if not valor:
+        return ""
+    bueno = valor < 0 if al_reves else valor > 0
+    return "verde" if bueno else "rojo"
+
 
 
 class PantallaReportes(ctk.CTkFrame):
@@ -178,14 +190,29 @@ class PantallaReportes(ctk.CTkFrame):
         self.t_comparacion = Tabla(izq, COLUMNAS_COMPARACION, alto=5)
         self.t_comparacion.pack(fill="x")
         _sin_barra(self.t_comparacion)
-        ctk.CTkLabel(izq, text="Dinero cobrado y pagado", anchor="w",
+        ctk.CTkLabel(izq, text="Dinero que entró y salió", anchor="w",
                      font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")
                      ).pack(fill="x", pady=(e.MARGEN, 6))
-        self.t_dinero = Tabla(izq, COLUMNAS_DINERO, alto=7)
+        self.t_dinero = Tabla(izq, COLUMNAS_DINERO, alto=10)
         self.t_dinero.pack(fill="x")
         _sin_barra(self.t_dinero)
+        from app.servicios import escala
+        negrita = (e.FUENTE, round(11 * escala.factor()), "bold")
         for t in (self.t_comparacion, self.t_dinero):
-            t.arbol.tag_configure("suave", foreground=e.COLOR_TEXTO_SUAVE)
+            a = t.arbol
+            a.tag_configure("suave", foreground=e.COLOR_TEXTO_SUAVE)
+            a.tag_configure("verde", foreground=e.COLOR_OK)
+            a.tag_configure("rojo", foreground=e.COLOR_PELIGRO)
+            # Títulos de grupo (ENTRÓ / SALIÓ) y totales, en negrita y con fondo
+            a.tag_configure("entra", background=e.COLOR_OK_FONDO,
+                            foreground=e.COLOR_OK, font=negrita)
+            a.tag_configure("sale", background=e.COLOR_PELIGRO_FONDO,
+                            foreground=e.COLOR_PELIGRO, font=negrita)
+            a.tag_configure("total", font=negrita)
+            a.tag_configure("queda_bien", background=e.COLOR_OK_FONDO,
+                            foreground=e.COLOR_OK, font=negrita)
+            a.tag_configure("queda_mal", background=e.COLOR_PELIGRO_FONDO,
+                            foreground=e.COLOR_PELIGRO, font=negrita)
 
     # --------------------------------------------------------------- derecha
     def _crear_derecha(self):
@@ -198,6 +225,12 @@ class PantallaReportes(ctk.CTkFrame):
         self.t_dias = Tabla(der, COLUMNAS_DIAS, alto=10)
         self.t_dias.pack(fill="both", expand=True)
         self.t_dias.arbol.tag_configure("suave", foreground=e.COLOR_TEXTO_SUAVE)
+        self.t_dias.arbol.tag_configure("mejor", background=e.COLOR_OK_FONDO,
+                                        foreground=e.COLOR_OK)
+        self._leyenda = ctk.CTkLabel(der, text="", anchor="w",
+                                     text_color=e.COLOR_TEXTO_SUAVE,
+                                     font=ctk.CTkFont(size=e.TAM_PEQUENO))
+        self._leyenda.pack(fill="x", pady=(4, 0))
 
     # -------------------------------------------------------------- refrescar
     def refrescar(self):
@@ -231,46 +264,70 @@ class PantallaReportes(ctk.CTkFrame):
         # comparación
         self.t_comparacion.arbol.heading("antes", text=_ANTES[p])
         a, c = r["anterior"], r["cambio"]
+        ver = self._ver_ganancia
         self.t_comparacion.cargar([
             ("v", ("Total vendido", moneda(r["vendido"]), moneda(a["vendido"]),
-                   _cambio(c["vendido"])), ""),
+                   _cambio(c["vendido"])), _color_cambio(c["vendido"])),
             ("n", ("Número de ventas", entero(r["ventas"]), entero(a["ventas"]),
-                   _cambio(c["ventas"])), ""),
+                   _cambio(c["ventas"])), _color_cambio(c["ventas"])),
             ("g", ("Ganancia bruta", gan(r["ganancia"]), gan(a["ganancia"]),
-                   _cambio(c["ganancia"]) if self._ver_ganancia else OCULTO), ""),
+                   _cambio(c["ganancia"]) if ver else OCULTO),
+             _color_cambio(c["ganancia"]) if ver else ""),
             ("x", ("Gastos", moneda(r["gastos"]), moneda(a["gastos"]),
-                   _cambio(c["gastos"])), ""),
+                   _cambio(c["gastos"])), _color_cambio(c["gastos"], al_reves=True)),
             ("t", ("Ganancia neta", gan(r["ganancia_neta"]), gan(a["ganancia_neta"]),
-                   _cambio(c["ganancia_neta"]) if self._ver_ganancia else OCULTO), "")])
+                   _cambio(c["ganancia_neta"]) if ver else OCULTO),
+             _color_cambio(c["ganancia_neta"]) if ver else "")])
 
         # dinero cobrado y pagado
+        salio = round(r["pagado_total"] + r["gastos"], 2)
+        quedo = round(r["cobrado_total"] - salio, 2)
         self.t_dinero.cargar([
-            ("1", ("Efectivo recibido", moneda(r["efectivo_cobrado"])), ""),
-            ("2", ("Cobros digitales (Yape, Plin, transf., tarjeta)",
-                   moneda(r["digital_cobrado"])), ""),
-            ("3", ("Total cobrado", moneda(r["cobrado_total"])), ""),
-            ("4", ("   de eso: abonos y cuotas de clientes",
-                   moneda(r["abonos_cobrados"])), "suave"),
-            ("5", ("Pagos efectuados (compras y cuotas)", moneda(r["pagado_total"])), ""),
-            ("6", ("   de eso: cuotas a proveedores", moneda(r["cuotas_pagadas"])), "suave"),
-            ("7", ("Gastos (salen del efectivo de la caja)", moneda(r["gastos"])), "")])
+            ("e0", ("ENTRÓ", moneda(r["cobrado_total"])), "entra"),
+            ("e1", ("   Efectivo", moneda(r["efectivo_cobrado"])), ""),
+            ("e2", ("   Yape, Plin, transferencia y tarjeta",
+                    moneda(r["digital_cobrado"])), ""),
+            ("e3", ("      de eso: abonos y cuotas de clientes",
+                    moneda(r["abonos_cobrados"])), "suave"),
+            ("s0", ("SALIÓ", moneda(salio)), "sale"),
+            ("s1", ("   Compras y cuotas a proveedores", moneda(r["pagado_total"])), ""),
+            ("s2", ("      de eso: cuotas a proveedores",
+                    moneda(r["cuotas_pagadas"])), "suave"),
+            ("s3", ("   Gastos (del efectivo de la caja)", moneda(r["gastos"])), ""),
+            ("q0", ("QUEDÓ  (entró − salió)", moneda(quedo)),
+             "queda_bien" if quedo >= 0 else "queda_mal")])
 
         # día por día, o mes por mes en el año
         if p == "año":
             self._titulo_der.configure(text="Mes por mes")
             self.t_dias.arbol.heading("fecha", text="Mes")
+            meses = list(reversed(reportes.meses_del_año(hoy.year)[:hoy.month]))
+            mayor = max((m["vendido"] for m in meses), default=0)
             filas = []
-            for m in reversed(reportes.meses_del_año(hoy.year)[:hoy.month]):
+            for m in meses:
                 filas.append((m["mes"], (
                     _MESES[m["mes"] - 1], entero(m["ventas"]), moneda(m["vendido"]),
                     gan(m["ganancia"]), moneda(m["gastos"]), gan(m["ganancia_neta"])),
-                    "" if m["ventas"] or m["gastos"] else "suave"))
+                    "mejor" if mayor and m["vendido"] == mayor
+                    else ("" if m["ventas"] or m["gastos"] else "suave")))
+            self._leyenda.configure(text="En verde, el mejor mes." if mayor else "")
         else:
             self._titulo_der.configure(text="Día por día")
             self.t_dias.arbol.heading("fecha", text="Fecha")
+            dias = reportes.dias_del_periodo(p, hoy)
+            mayor = max((d["vendido"] for d in dias), default=0)
+            uno = len(dias) == 1
+
+            def fecha_con_dia(texto):
+                dia = date.fromisoformat(str(texto)[:10])
+                return f"{_DIAS_SEMANA[dia.weekday()]} {fecha_corta(str(texto)[:10])}"
+
             filas = [(d["fecha"], (
-                fecha_corta(d["fecha"]), entero(d["ventas"]), moneda(d["vendido"]),
+                fecha_con_dia(d["fecha"]), entero(d["ventas"]), moneda(d["vendido"]),
                 gan(d["ganancia"]), moneda(d["gastos"]), gan(d["ganancia_neta"])),
-                "" if d["ventas"] or d["gastos"] else "suave")
-                for d in reportes.dias_del_periodo(p, hoy)]
+                "mejor" if mayor and not uno and d["vendido"] == mayor
+                else ("" if d["ventas"] or d["gastos"] else "suave"))
+                for d in dias]
+            self._leyenda.configure(text="" if uno or not mayor else
+                                    "En verde, el mejor día.")
         self.t_dias.cargar(filas)

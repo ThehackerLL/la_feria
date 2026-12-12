@@ -51,7 +51,8 @@ class PantallaCreditos(ctk.CTkFrame):
         self.alerta.pack(fill="x")
         self._cuerpo = ctk.CTkFrame(self, fg_color="transparent")
         self._cuerpo.pack(fill="both", expand=True)
-        self._cuerpo.grid_columnconfigure(0, weight=1)
+        # Misma grilla que las 3 tarjetas: la lista ocupa 2 y el panel 1
+        self._cuerpo.grid_columnconfigure((0, 1, 2), weight=1, uniform="tarjeta")
         self._cuerpo.grid_rowconfigure(0, weight=1)
         self._crear_lista()
         self._crear_detalle()
@@ -76,21 +77,30 @@ class PantallaCreditos(ctk.CTkFrame):
 
     # ------------------------------------------------------------------ lista
     def _crear_lista(self):
-        izquierda = ctk.CTkFrame(self._cuerpo, fg_color="transparent")
-        izquierda.grid(row=0, column=0, sticky="nsew")
+        # Buscador y tabla en un mismo recuadro, que empieza a la misma altura
+        # que el panel de la derecha. Sin ancho propio (no deforma la grilla).
+        izquierda = ctk.CTkFrame(self._cuerpo, width=1, height=1,
+                                 border_width=1, border_color=e.COLOR_BORDE)
+        izquierda.grid(row=0, column=0, columnspan=2, sticky="nsew",
+                       padx=(0, e.ESPACIO // 2))
+        izquierda.pack_propagate(False)
 
         barra = ctk.CTkFrame(izquierda, fg_color="transparent")
-        barra.pack(fill="x", pady=(0, e.ESPACIO))
+        barra.pack(fill="x", padx=16, pady=(21, e.ESPACIO))  # «Buscar» a la altura del título del panel
         self.buscador = Campo(barra, "Buscar", ancho=320,
                               ayuda="Nombre o teléfono")
         self.buscador.pack(side="left")
+        # «Buscar» es el título del recuadro: en negrita, como los demás títulos
+        self.buscador.winfo_children()[0].configure(
+            text_color=e.COLOR_TEXTO,
+            font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold"))
         self.buscador.al_escribir(self.refrescar)
         self._contador = ctk.CTkLabel(barra, text="",
                                       text_color=e.COLOR_TEXTO_SUAVE)
         self._contador.pack(side="right", pady=(18, 0))
 
-        self.tabla = Tabla(izquierda, COLUMNAS, alto=14)
-        self.tabla.pack(fill="both", expand=True)
+        self.tabla = Tabla(izquierda, COLUMNAS, alto=6, scroll_x=True)
+        self.tabla.pack(fill="both", expand=True, padx=16, pady=(0, 16))
 
     def refrescar(self):
         """Vuelve a leer la base de datos y dibuja tarjetas, lista y detalle."""
@@ -133,10 +143,10 @@ class PantallaCreditos(ctk.CTkFrame):
     def _crear_detalle(self):
         # Si la ventana es chica, el detalle se baja con la rueda del mouse
         # (la barra aparece solo entonces); así «Pagos recibidos» no se corta.
-        panel = MarcoDesplazable(self._cuerpo, width=460, border_width=1,
+        panel = MarcoDesplazable(self._cuerpo, width=1, border_width=1,
                                  border_color=e.COLOR_BORDE,
                                  fg_color=e.COLOR_TARJETA)
-        panel.grid(row=0, column=1, sticky="ns", padx=(e.MARGEN, 0))
+        panel.grid(row=0, column=2, sticky="nsew", padx=(e.ESPACIO // 2, 0))
         self._panel = panel
 
         self._vacio = ctk.CTkLabel(
@@ -153,7 +163,7 @@ class PantallaCreditos(ctk.CTkFrame):
                                  text_color=e.COLOR_TEXTO_SUAVE)
         self._sub.pack(fill="x", padx=16, pady=(0, 6))
 
-        self.t_cuotas = Tabla(self._detalle, COLUMNAS_CUOTAS, alto=5).solo_sus_filas()
+        self.t_cuotas = Tabla(self._detalle, COLUMNAS_CUOTAS, alto=5, scroll_x=True).solo_sus_filas()
         self.t_cuotas.arbol.tag_configure(
             "ok", background=e.COLOR_OK_FONDO, foreground=e.COLOR_OK)
         self.t_cuotas.pack(fill="x", padx=16)

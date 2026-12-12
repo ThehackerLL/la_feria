@@ -7,13 +7,15 @@ y cambios) del periodo elegido; lo anulado no cuenta en los totales. «Solo
 anulados» y «Solo cambios» filtran la tabla (juntos muestran ambos).
 Si alguien edita la base de datos por fuera, aparece un aviso rojo.
 
-Arriba hay dos vistas: «Ventas» (lo de arriba) y «Seguridad» (los intentos de
-entrar con contraseña y las señales de sospecha; ver huella_seguridad.py).
+Arriba hay tres vistas: «Ventas» (lo de arriba), «Seguridad» (los intentos de
+entrar con contraseña y los cambios; ver huella_seguridad.py) y «Acción» (lo
+delicado que hizo el vendedor en Ventas; ver huella_acciones.py).
 """
 import customtkinter as ctk
 
 from app.interfaz import estilos as e, iconos
 from app.interfaz.componentes import Tabla, TarjetaResumen
+from app.interfaz.pantallas.huella_acciones import PantallaAcciones
 from app.interfaz.pantallas.huella_seguridad import PantallaSeguridad
 from app.servicios import accesos, huella
 from app.utilidades.formato import entero, moneda
@@ -31,6 +33,7 @@ _COLUMNAS = [
     ("costo", "Costo", 72, "e"),
     ("descuento", "Descuento", 96, "e"),
     ("precio", "Precio de venta", 150, "e"),
+    ("total", "Total", 100, "e"),            # cantidad × precio − descuento
     ("ganancia", "Ganancia", 90, "e"),
     ("forma", "Forma de pago", 150, "w"),
     ("estado", "Estado", 150, "w"),
@@ -52,7 +55,7 @@ class PantallaHuella(ctk.CTkFrame):
         selector = ctk.CTkFrame(self, fg_color="transparent")
         selector.pack(fill="x", pady=(0, e.ESPACIO))
         self._b_vista = {}
-        for nombre in ("Ventas", "Seguridad"):
+        for nombre in ("Ventas", "Seguridad", "Acción"):
             b = ctk.CTkButton(selector, text=nombre, width=130,
                               height=e.ALTO_CONTROL, font=ctk.CTkFont(weight="bold"),
                               command=lambda x=nombre: self._elegir_vista(x))
@@ -61,6 +64,7 @@ class PantallaHuella(ctk.CTkFrame):
         self._ventas = ctk.CTkFrame(self, fg_color="transparent")
         self._ventas.pack(fill="both", expand=True)
         self._seguridad = PantallaSeguridad(self)
+        self._acciones = PantallaAcciones(self)
         fila = ctk.CTkFrame(self._ventas, fg_color="transparent")
         fila.pack(fill="x", pady=(0, e.ESPACIO))
         self._b_periodo = {}
@@ -107,12 +111,14 @@ class PantallaHuella(ctk.CTkFrame):
         self.refrescar()
 
     def _marcar_vistas(self):
-        """Pinta el botón activo y avisa en «Seguridad» si hay señales (7 días)."""
+        """Pinta el botón activo y, en «Seguridad», cuántas filas de gravedad
+        alta (en rojo) hubo en los últimos 7 días."""
         try:
-            _, senales = accesos.analizar(accesos.listar("7 días"))
+            filas, _ = accesos.analizar(accesos.listar("7 días"))
         except Exception:
-            senales = []
-        graves = any(s["nivel"] == "peligro" for s in senales)
+            filas = []
+        senales = [f for f in filas if f["color"] == "peligro"]
+        graves = bool(senales)
         for nombre, b in self._b_vista.items():
             activo = nombre == self._vista
             texto = nombre
@@ -131,12 +137,16 @@ class PantallaHuella(ctk.CTkFrame):
 
     def refrescar(self):
         self._marcar_vistas()
+        for vista in (self._ventas, self._seguridad, self._acciones):
+            vista.pack_forget()
         if self._vista == "Seguridad":
-            self._ventas.pack_forget()
             self._seguridad.pack(fill="both", expand=True)
             self._seguridad.refrescar()
             return
-        self._seguridad.pack_forget()
+        if self._vista == "Acción":
+            self._acciones.pack(fill="both", expand=True)
+            self._acciones.refrescar()
+            return
         self._ventas.pack(fill="both", expand=True)
         for clave, b in self._b_periodo.items():
             activo = clave == self._periodo
@@ -164,7 +174,9 @@ class PantallaHuella(ctk.CTkFrame):
                        f["codigo"], f["producto"], f["tipo_venta"],
                        entero(f["cantidad"]), moneda(f["costo"]),
                        moneda(f["descuento"]) if f["descuento"] else "-",
-                       moneda(f["precio"]), moneda(f["ganancia"]),
+                       moneda(f["precio"]),
+                       moneda(round(f["cantidad"] * f["precio"] - f["descuento"], 2)),
+                       moneda(f["ganancia"]),
                        f["forma_pago"], f["estado"]),
              f["color"])
             for f in filas])

@@ -42,7 +42,8 @@ class PantallaClientes(ctk.CTkFrame):
         self.alerta.pack(fill="x")
         self._cuerpo = ctk.CTkFrame(self, fg_color="transparent")
         self._cuerpo.pack(fill="both", expand=True)
-        self._cuerpo.grid_columnconfigure(0, weight=1)
+        # Misma grilla que las 3 tarjetas: la lista ocupa 2 y el panel 1
+        self._cuerpo.grid_columnconfigure((0, 1, 2), weight=1, uniform="tarjeta")
         self._cuerpo.grid_rowconfigure(0, weight=1)
         self._crear_lista()
         self._crear_formulario()
@@ -68,21 +69,30 @@ class PantallaClientes(ctk.CTkFrame):
 
     # ------------------------------------------------------------------ lista
     def _crear_lista(self):
-        izquierda = ctk.CTkFrame(self._cuerpo, fg_color="transparent")
-        izquierda.grid(row=0, column=0, sticky="nsew")
+        # Buscador y tabla en un mismo recuadro, que empieza a la misma altura
+        # que el panel de la derecha. Sin ancho propio (no deforma la grilla).
+        izquierda = ctk.CTkFrame(self._cuerpo, width=1, height=1,
+                                 border_width=1, border_color=e.COLOR_BORDE)
+        izquierda.grid(row=0, column=0, columnspan=2, sticky="nsew",
+                       padx=(0, e.ESPACIO // 2))
+        izquierda.pack_propagate(False)
 
         barra = ctk.CTkFrame(izquierda, fg_color="transparent")
-        barra.pack(fill="x", pady=(0, e.ESPACIO))
+        barra.pack(fill="x", padx=16, pady=(12, e.ESPACIO))
         self.buscador = Campo(barra, "Buscar", ancho=320,
                               ayuda="Nombre, teléfono, DNI o dirección")
         self.buscador.pack(side="left")
+        # «Buscar» es el título del recuadro: en negrita, como los demás títulos
+        self.buscador.winfo_children()[0].configure(
+            text_color=e.COLOR_TEXTO,
+            font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold"))
         self.buscador.al_escribir(self.refrescar)
         self._contador = ctk.CTkLabel(barra, text="",
                                       text_color=e.COLOR_TEXTO_SUAVE)
         self._contador.pack(side="right", pady=(18, 0))
 
-        self.tabla = Tabla(izquierda, COLUMNAS, alto=14)
-        self.tabla.pack(fill="both", expand=True)
+        self.tabla = Tabla(izquierda, COLUMNAS, alto=6, scroll_x=True)
+        self.tabla.pack(fill="both", expand=True, padx=16, pady=(0, 16))
 
     # --------------------------------------------------------------- refrescar
     def refrescar(self):
@@ -113,9 +123,9 @@ class PantallaClientes(ctk.CTkFrame):
 
     # ------------------------------------------------------------- formulario
     def _crear_formulario(self):
-        panel = ctk.CTkFrame(self._cuerpo, width=360, border_width=1,
+        panel = ctk.CTkFrame(self._cuerpo, width=1, border_width=1,
                              border_color=e.COLOR_BORDE)
-        panel.grid(row=0, column=1, sticky="ns", padx=(e.MARGEN, 0))
+        panel.grid(row=0, column=2, sticky="nsew", padx=(e.ESPACIO // 2, 0))
         panel.grid_propagate(False)
         panel.grid_columnconfigure(0, weight=1)
 
@@ -147,14 +157,16 @@ class PantallaClientes(ctk.CTkFrame):
 
         botones = ctk.CTkFrame(panel, fg_color="transparent")
         botones.grid(row=6, column=0, sticky="ew", padx=16, pady=(14, 0))
+        # Los tres en partes iguales, de borde a borde (sin hueco en medio)
+        botones.grid_columnconfigure((0, 1, 2), weight=1, uniform="boton")
         self._boton_guardar = boton(botones, "Guardar", self.guardar, "ok",
-                                    ancho=110)
-        self._boton_guardar.pack(side="left")
-        boton(botones, "Nuevo", self.nuevo, "secundario", ancho=90
-              ).pack(side="left", padx=8)
+                                    ancho=1)
+        self._boton_guardar.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        boton(botones, "Nuevo", self.nuevo, "secundario", ancho=1
+              ).grid(row=0, column=1, sticky="ew", padx=4)
         self._boton_quitar = boton(botones, "Quitar", self.quitar, "peligro",
-                                   ancho=90)
-        self._boton_quitar.pack(side="right")
+                                   ancho=1)
+        self._boton_quitar.grid(row=0, column=2, sticky="ew", padx=(4, 0))
 
     def _revisar(self):
         """Avisa si falta el nombre o el teléfono. Solo con los dos se guarda."""

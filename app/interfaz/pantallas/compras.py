@@ -12,6 +12,7 @@ a UNIDADES (lo que se vende) y el resto del programa solo conoce unidades.
 import customtkinter as ctk
 
 from app.interfaz import estilos as e
+from app.interfaz import iconos
 from app.interfaz.componentes import (Alerta, Campo, CampoLista, Tabla, aviso,
                                       boton)
 from app.interfaz.dialogo_credito import fecha_corta, plan_credito
@@ -65,8 +66,11 @@ class PantallaCompras(ctk.CTkFrame):
         cuerpo.grid_rowconfigure(0, weight=1)
         # Columna izquierda con barra de desplazamiento: en pantallas bajas
         # (laptops) el formulario no cabe entero junto a los proveedores.
+        # Sin esquinas redondeadas: así no agrega margen y los recuadros de la
+        # izquierda empiezan a la misma altura que la lista de la compra.
         self._izquierda = ctk.CTkScrollableFrame(
-            cuerpo, fg_color="transparent", width=self._ancho)
+            cuerpo, fg_color="transparent", width=self._ancho,
+            corner_radius=0, border_width=0)
         self._izquierda.grid(row=0, column=0, sticky="ns", padx=(0, e.MARGEN))
         # La barra solo aparece si de verdad hace falta (por ejemplo mientras
         # se ven las sugerencias de productos); si todo entra, no se ve.
@@ -89,6 +93,11 @@ class PantallaCompras(ctk.CTkFrame):
             lienzo = self._izquierda._parent_canvas
         except AttributeError:
             return
+        # El contenido ocupa al menos todo el alto visible, para que el
+        # último recuadro llegue hasta abajo.
+        lienzo.itemconfigure(self._izquierda._create_window_id,
+                             height=max(self._izquierda.winfo_reqheight(),
+                                        lienzo.winfo_height()))
         if self._izquierda.winfo_reqheight() <= lienzo.winfo_height():
             if barra.winfo_ismapped():
                 barra.grid_remove()
@@ -155,7 +164,9 @@ class PantallaCompras(ctk.CTkFrame):
     def _crear_formulario(self, cuerpo):
         panel = ctk.CTkFrame(cuerpo, width=self._ancho, border_width=1,
                              border_color=e.COLOR_BORDE)
-        panel.pack(fill="x", pady=(8, 0))
+        # Se estira hasta abajo: así la columna izquierda termina a la misma
+        # altura que la de la derecha (sin hueco vacío al final).
+        panel.pack(fill="both", expand=True, pady=(8, 0))
         panel.grid_columnconfigure((0, 1), weight=1, uniform="col")
 
         ctk.CTkLabel(panel, text="Agregar producto", anchor="w",
@@ -458,11 +469,16 @@ class PantallaCompras(ctk.CTkFrame):
         derecha = ctk.CTkFrame(cuerpo, fg_color="transparent")
         derecha.grid(row=0, column=1, sticky="nsew")
 
-        ctk.CTkLabel(derecha, text="Lista de la compra", anchor="w",
+        # Título y tabla dentro de un mismo recuadro, como «Añadir proveedor»:
+        # así los dos recuadros empiezan a la misma altura.
+        recuadro = ctk.CTkFrame(derecha, border_width=1,
+                                border_color=e.COLOR_BORDE)
+        recuadro.pack(fill="both", expand=True)
+        ctk.CTkLabel(recuadro, text="Lista de la compra", anchor="w",
                      font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")
-                     ).pack(fill="x", pady=(0, e.ESPACIO))
-        self.tabla = Tabla(derecha, COLUMNAS_LINEAS, alto=12)
-        self.tabla.pack(fill="both", expand=True)
+                     ).pack(fill="x", padx=16, pady=(14, 6))
+        self.tabla = Tabla(recuadro, COLUMNAS_LINEAS, alto=8)   # crece si hay espacio
+        self.tabla.pack(fill="both", expand=True, padx=16, pady=(0, 16))
         self.tabla.al_elegir(lambda _id: self._boton_quitar.configure(
             state="normal"))
 
@@ -484,6 +500,7 @@ class PantallaCompras(ctk.CTkFrame):
             dropdown_font=ctk.CTkFont(size=e.TAM_TEXTO))
         self._forma.set(compras.FORMAS_PAGO_COMPRA[0])
         self._forma.pack(pady=(2, 0))
+        iconos.dentro(self._forma, "Forma de pago", e.COLOR_TEXTO)  # como en Ventas
 
         self._total = ctk.CTkLabel(pie, text=moneda(0), anchor="e",
                                    font=ctk.CTkFont(size=e.TAM_CIFRA,

@@ -86,18 +86,31 @@ def _ventas(c, desde, hasta):
 
 
 def _cobros(c, desde, hasta):
-    """Dinero cobrado: efectivo, digital y cuánto de eso fueron abonos/cuotas."""
+    """Dinero cobrado: efectivo, digital y cuánto de eso fueron abonos/cuotas.
+
+    Se cuenta IGUAL que la caja, para que Reportes y Caja den lo mismo:
+    - cada cobro cuenta el día que entró, aunque la venta se anule después
+      (ese día la plata sí entró al cajón);
+    - lo devuelto al cliente (anulación o devolución de un producto) se resta
+      el día que se devolvió, de su forma de pago."""
+    from app.servicios import anulaciones        # (evita un import circular)
+    anulaciones.preparar(c)
     d, h = desde.isoformat(), hasta.isoformat()
     sal = {"efectivo": 0.0, "digital": 0.0, "abonos": 0.0}
     for f in c.execute(
             "SELECT p.forma_pago AS forma, "
             "(substr(p.fecha, 1, 10) <> substr(v.fecha, 1, 10)) AS abono, "
             "SUM(p.monto) AS m FROM venta_pagos p JOIN ventas v ON v.id = p.venta_id "
-            "WHERE v.estado = 'activa' AND substr(p.fecha, 1, 10) BETWEEN ? AND ? "
+            "WHERE substr(p.fecha, 1, 10) BETWEEN ? AND ? "
             "GROUP BY p.forma_pago, abono", (d, h)):
         sal["efectivo" if f["forma"] == FORMA_EFECTIVO else "digital"] += f["m"]
         if f["abono"]:
             sal["abonos"] += f["m"]
+    for f in c.execute(
+            "SELECT forma_pago AS forma, SUM(monto) AS m FROM reembolsos "
+            "WHERE substr(fecha, 1, 10) BETWEEN ? AND ? GROUP BY forma_pago",
+            (d, h)):
+        sal["efectivo" if f["forma"] == FORMA_EFECTIVO else "digital"] -= f["m"]
     return {k: round(v, 2) for k, v in sal.items()}
 
 

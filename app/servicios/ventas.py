@@ -158,6 +158,13 @@ def registrar_venta(items, pagos, cliente_id=None, descuento=0, credito=None):
 
     with transaccion() as con:
         huella.preparar(con)                # antes de escribir nada
+        # Sin caja abierta no se vende: si no, ese efectivo no entraría en
+        # ningún cierre y la plata «no existiría» para el cuadre.
+        from app.servicios import caja      # (evita un import circular)
+        dia = caja.estado_dia(con=con)
+        if dia is None or dia["estado"] != caja.ABIERTA:
+            raise ValueError("Primero abre la caja de hoy (pestaña Caja y "
+                             "reportes) para poder vender.")
         cliente = None
         if cliente_id is not None:
             cliente = clientes.obtener_cliente(cliente_id, con=con)

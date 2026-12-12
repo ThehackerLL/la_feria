@@ -8,7 +8,9 @@ from app import config
 def conectar():
     """Abre una conexión nueva a la base de datos."""
     config.DATOS_DIR.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(config.DB_PATH)
+    # Si otro guardado (o un respaldo) está usando la base, espera hasta
+    # 15 segundos en vez de fallar al toque.
+    con = sqlite3.connect(config.DB_PATH, timeout=15)
     con.row_factory = sqlite3.Row          # permite fila["columna"]
     con.execute("PRAGMA foreign_keys = ON")
     return con

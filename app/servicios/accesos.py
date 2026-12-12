@@ -37,10 +37,21 @@ NO_SON_CLAVES = ("sistema", "cambio", "caja")   # tipos que no son intentos de c
 # Señales: cuándo avisar.
 FALLOS_AVISO = 3                 # fallos seguidos que ya preocupan
 FALLOS_BLOQUEO = 5               # los que bloquean el programa
+INTENTO_SOSPECHOSO = 5           # desde este fallo del día (mismo lugar), en rojo (como el bloqueo)
 MINUTOS_RACHA = 30               # fallos separados por más de esto no son una racha
 MINUTOS_VARIOS_USUARIOS = 15     # probar claves de varios usuarios en poco tiempo
 LUGARES_SONDEO = 3               # lugares distintos probados en un mismo día
-HORA_ABRE, HORA_CIERRA = 7, 22   # fuera de esto, el intento es «fuera de horario»
+# Horario del PERSONAL (no el de la tienda): la tienda abre a las 8:05, pero
+# llegar antes a preparar (abrir la caja, contar el sencillo) es normal. Lo
+# sospechoso es la noche y la madrugada: de 22:00 a 06:00.
+HORA_ABRE, HORA_CIERRA = "06:00", "22:00"   # fuera de esto: «fuera de horario»
+
+
+def _fuera_de_horario(fecha):
+    """True si la hora de esa fila ('2026-12-09 22:19:05') está antes de que
+    abra la tienda o desde que cierra."""
+    hora = fecha[11:16]
+    return not HORA_ABRE <= hora < HORA_CIERRA
 
 _TABLA = """
 CREATE TABLE IF NOT EXISTS accesos (
@@ -232,6 +243,24 @@ def analizar(filas):
                    f"(sesión de «{f['usuario']}»). Alguien intenta meterse en "
                    "la chamba de otro.", f["fecha"])
 
+    # 0c) Fallos del día: cuántas veces falló esa persona en ESE lugar (el
+    #     ingreso o una pestaña) ese día, contando hasta esa fila (1, 2, 3…).
+    #     Del 1 al 4 puede ser un error de dedo (amarillo); desde el 5.º, rojo.
+    del_dia = {}                                 # (usuario, lugar, día) -> n
+    for f in orden:
+        if f["tipo"] in NO_SON_CLAVES or f["resultado"] == "acierto":
+            continue
+        if f["resultado"] not in ("fallo", "bloqueado"):
+            continue
+        k = (f["usuario"].lower(), f["lugar"], _dia(f))
+        del_dia[k] = del_dia.get(k, 0) + 1
+        f["fallos_dia"] = del_dia[k]
+        # Bloqueado: siempre rojo. Un fallo: amarillo hasta el 3.º, rojo desde el 4.º.
+        if f["resultado"] == "bloqueado" or del_dia[k] >= INTENTO_SOSPECHOSO:
+            f["color"] = "peligro"
+        else:
+            f["color"] = "aviso"
+
     # 1) Acertó la contraseña después de varios fallos seguidos.
     rachas = {}                                  # clave -> [fallos, última hora]
     for f in orden:
@@ -324,15 +353,16 @@ def analizar(filas):
                    f"{f['fecha'][8:10]}/{f['fecha'][5:7]} a las {f['fecha'][11:16]}.",
                    grupo[-1]["fecha"])
 
-    # 6) Intentos fuera de horario.
+    # 6) Intentos fuera de horario. Cada fila lleva «fuera_horario» (la
+    #    pantalla lo muestra en su propia columna, «Horario»).
+    for f in orden:
+        f["fuera_horario"] = _fuera_de_horario(f["fecha"])
     fuera = {}
     for f in orden:
         if f["tipo"] in NO_SON_CLAVES:
             continue
-        if not HORA_ABRE <= int(f["fecha"][11:13]) < HORA_CIERRA:
+        if f["fuera_horario"]:
             fuera.setdefault(_dia(f), []).append(f)
-            if f["resultado"] != "acierto":
-                f["nota"] = f["nota"] or "Fuera de horario"
     for dia, fs in fuera.items():
         horas = ", ".join(f["fecha"][11:16] for f in fs[:4])
         avisar("aviso",
@@ -342,8 +372,7 @@ def analizar(filas):
 
     # 7) Cambios de Configuración hechos fuera de horario.
     for f in orden:
-        if f["resultado"] == "cambio" \
-                and not HORA_ABRE <= int(f["fecha"][11:13]) < HORA_CIERRA:
+        if f["resultado"] == "cambio" and _fuera_de_horario(f["fecha"]):
             f["color"] = "aviso"
             avisar("aviso",
                    f"Se cambió algo de Configuración fuera de horario el "

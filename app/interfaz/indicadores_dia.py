@@ -3,13 +3,16 @@ Venta del día, Ganancia del día, Efectivo y Digital.
 
 Los números salen de servicios/caja.py, los mismos de «Caja del día», así que
 coinciden en todas las pantallas. Si la caja de hoy no se abrió, la tarjeta de
-Efectivo ofrece «Abrir caja». La ganancia sale oculta; «Mostrar» pide la clave de administración (60 s).
+Efectivo ofrece «Abrir caja»; si está abierta, «Cerrar caja» (el vendedor
+cuenta a ciegas, ver dialogo_caja.cerrar_a_ciegas). Una caja de un día anterior
+que quedó abierta se pide cerrar al abrir el programa y antes de abrir la de hoy. La ganancia sale oculta; «Mostrar» pide la clave de administración (60 s).
 """
 import customtkinter as ctk
 
 from app.interfaz import estilos as e
 from app.interfaz import clave_dueno, iconos
 from app.interfaz.componentes import Campo, boton
+from app.interfaz.dialogo_caja import cerrar_a_ciegas
 from app.servicios import caja, seguridad
 from app.utilidades.formato import moneda
 from app.utilidades.validaciones import a_numero
@@ -145,7 +148,19 @@ class FranjaIndicadores(ctk.CTkFrame):
             if clave == "efectivo":
                 self._b_abrir = self._boton_chico(tarjeta, "Abrir caja", self._abrir,
                                                   principal=True)
+                self._b_cerrar = self._boton_chico(tarjeta, "Cerrar caja",
+                                                   self._cerrar)
+                self._b_cerrar.configure(width=90)
+                # Si el monto y «Cerrar caja» no entran juntos (ventana chica),
+                # el botón queda solo con el candado.
+                self._tarjeta_efectivo = tarjeta
+                self._cerrar_compacto = False
+                tarjeta.bind("<Configure>", lambda _e: self._ajustar_cerrar(),
+                             add="+")
         self.refrescar()
+        # Al abrir el programa: si quedó una caja de otro día sin cerrar, se
+        # pide cerrarla (contando el efectivo) apenas se ve la pantalla.
+        self.after(800, self._cerrar_pendientes)
         clave_dueno.vigilar(self, self.refrescar)
 
     @staticmethod
@@ -165,7 +180,26 @@ class FranjaIndicadores(ctk.CTkFrame):
         clave_dueno.alternar(self)
         self.refrescar()
 
+    def _cerrar_pendientes(self):
+        """Cierra (a ciegas) las cajas de días anteriores que quedaron abiertas.
+        Devuelve True si ya no queda ninguna."""
+        if not self.winfo_exists():
+            return False
+        for fecha in caja.dias_pendientes():
+            if not cerrar_a_ciegas(self, fecha, anterior=True):
+                self.refrescar()
+                return False
+        self.refrescar()
+        return True
+
+    def _cerrar(self):
+        """«Cerrar caja» de hoy, a ciegas."""
+        if cerrar_a_ciegas(self, caja._dia(None)):
+            self.refrescar()
+
     def _abrir(self):
+        if not self._cerrar_pendientes():      # primero, los días sin cerrar
+            return
         dialogo = _DialogoAbrirCaja(self, caja.sugerir_apertura())
         self.wait_window(dialogo)
         self.refrescar()
@@ -178,6 +212,25 @@ class FranjaIndicadores(ctk.CTkFrame):
         if compacto != self._compacto:
             self._compacto = compacto
             self._poner_texto_ojo()
+
+    def _ajustar_cerrar(self):
+        """«Cerrar caja» con texto si cabe junto al monto; si no, solo el
+        candado (así no tapa el monto)."""
+        tarjeta = getattr(self, "_tarjeta_efectivo", None)
+        if tarjeta is None or not tarjeta.winfo_exists():
+            return
+        escala = ctk.ScalingTracker.get_widget_scaling(self)
+        ancho = tarjeta.winfo_width() / escala
+        if ancho <= 1:
+            return
+        monto = self._valores["efectivo"]._label.winfo_reqwidth() / escala
+        # insignia (12+34) + margen del texto (12) + monto + aire (12)
+        # + botón con texto (90) + margen derecho (10)
+        compacto = 12 + 34 + 12 + monto + 12 + 90 + 10 > ancho
+        if compacto != self._cerrar_compacto:
+            self._cerrar_compacto = compacto
+            self._b_cerrar.configure(text="" if compacto else "Cerrar caja",
+                                     width=30 if compacto else 90)
 
     def _poner_texto_ojo(self):
         if getattr(self, "_compacto", False):
@@ -200,6 +253,7 @@ class FranjaIndicadores(ctk.CTkFrame):
             self._titulos["efectivo"].configure(text="Efectivo")
             self._valores["efectivo"].configure(text="—", text_color=e.COLOR_TEXTO_SUAVE)
             self._b_abrir.place(relx=1.0, x=-10, rely=0.5, anchor="e")
+            self._b_cerrar.place_forget()
         else:
             cerrada = not i["abierta"]
             self._titulos["efectivo"].configure(
@@ -208,3 +262,8 @@ class FranjaIndicadores(ctk.CTkFrame):
                 text=moneda(i["efectivo"]),
                 text_color=e.COLOR_TEXTO_SUAVE if cerrada else e.COLOR_TEXTO)
             self._b_abrir.place_forget()
+            if cerrada:
+                self._b_cerrar.place_forget()
+            else:
+                self._b_cerrar.place(relx=1.0, x=-10, rely=0.5, anchor="e")
+                self.after_idle(self._ajustar_cerrar)   # el monto pudo crecer
