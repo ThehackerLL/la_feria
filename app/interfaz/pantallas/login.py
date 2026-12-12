@@ -272,6 +272,18 @@ class VentanaIngreso(ctk.CTk):
         self.tienda = Campo(cuerpo, "Nombre de la tienda", ancho=340,
                             ayuda="Ej.: La Feria")
         self.tienda.pack(fill="x", padx=40, pady=(0, 8))
+        # Salen en la nota de venta que se le da al cliente: el teléfono es
+        # obligatorio (sin él la nota no sirve para volver ni para reclamar).
+        datos = ctk.CTkFrame(cuerpo, fg_color="transparent")
+        datos.pack(fill="x", padx=40, pady=(0, 8))
+        datos.grid_columnconfigure(0, weight=3)
+        datos.grid_columnconfigure(1, weight=2)
+        self.direccion = Campo(datos, "Dirección (opcional)", ancho=200,
+                               ayuda="Jr. Gamarra 1245")
+        self.direccion.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.telefono = Campo(datos, "Teléfono de la tienda", ancho=130,
+                              ayuda="987 654 321")
+        self.telefono.grid(row=0, column=1, sticky="ew")
         self.nombre = Campo(cuerpo, "Nombre de quien vende (solo el nombre)",
                             ancho=340, ayuda="Ej.: Marta  →  Analista-Marta")
         self.nombre.pack(fill="x", padx=40, pady=(0, 8))
@@ -305,12 +317,19 @@ class VentanaIngreso(ctk.CTk):
             return
         try:
             nombre_tienda = tienda.validar_nombre(self.tienda.obtener())
+            direccion = tienda.validar_direccion(self.direccion.obtener())
+            telefono = tienda.validar_telefono(self.telefono.obtener())
+            if not telefono:
+                raise ValueError("Escribe el teléfono de la tienda: sale en la "
+                                 "nota de venta que se lleva el cliente.")
             recuperacion = seguridad.configurar_primera_vez(
                 self.nombre.obtener(), usuario, dueno)
         except ValueError as error:
             self.error.configure(text=str(error))
             return
         tienda.guardar_nombre(nombre_tienda)
+        tienda.guardar_direccion(direccion)
+        tienda.guardar_telefono(telefono)
         # Las cuentas ya están creadas: se muestra la clave y se entra.
         dialogo = _DialogoClaveRecuperacion(self, recuperacion)
         self.wait_window(dialogo)

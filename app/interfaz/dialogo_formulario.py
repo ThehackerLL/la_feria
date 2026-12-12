@@ -12,8 +12,13 @@ from app.interfaz.componentes import Campo, boton
 
 class DialogoFormulario(ctk.CTkToplevel):
     def __init__(self, padre, titulo, campos, texto_boton, accion, texto="",
-                 peligro=False):
-        """campos: lista de (clave, etiqueta, oculto). oculto=True -> puntos (•)."""
+                 peligro=False, valores=None):
+        """campos: lista de (clave, etiqueta, oculto). oculto=True -> puntos (•).
+
+        valores: lo que ya traen los campos al abrirse (para editar algo que
+        ya existe, como los datos de la tienda). Las claves que falten quedan
+        vacías.
+        """
         super().__init__(padre)
         self.resultado = False
         self._accion = accion
@@ -35,6 +40,8 @@ class DialogoFormulario(ctk.CTkToplevel):
             campo = Campo(cuerpo, etiqueta, ancho=360)
             if oculto:
                 campo.caja.configure(show="•")
+            if valores and valores.get(clave):
+                campo.poner(valores[clave])
             campo.pack(fill="x", padx=18, pady=(0, 6))
             campo.al_enter(self._aceptar)
             self._campos[clave] = campo
@@ -84,9 +91,9 @@ class DialogoFormulario(ctk.CTkToplevel):
 
 
 def pedir_formulario(padre, titulo, campos, texto_boton, accion, texto="",
-                     peligro=False):
+                     peligro=False, valores=None):
     """Abre el formulario y espera. True si la acción se hizo."""
     dialogo = DialogoFormulario(padre, titulo, campos, texto_boton, accion,
-                                texto, peligro)
+                                texto, peligro, valores)
     padre.wait_window(dialogo)
     return dialogo.resultado

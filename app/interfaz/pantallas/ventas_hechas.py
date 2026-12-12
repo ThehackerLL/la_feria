@@ -22,6 +22,7 @@ from app.interfaz import estilos as e
 from app.interfaz import iconos
 from app.interfaz.componentes import (Alerta, Campo, CampoLista, Tabla,
                                       TarjetaResumen, boton, confirmar)
+from app.interfaz.dialogo_comprobante import ver_comprobante
 from app.interfaz.dialogo_credito import fecha_corta
 from app.servicios import anulaciones, inventario
 from app.servicios.ventas import FORMAS_PAGO
@@ -659,9 +660,18 @@ class PantallaVentasHechas(ctk.CTkFrame):
         self.b_cambiar.configure(state="disabled")
         self.b_anular.configure(state="disabled")
         self.b_devolver.configure(state="disabled")
+        # La nota de venta va en su propia fila: los tres botones de arriba ya
+        # ocupan todo el ancho del panel en la ventana chica.
+        pie_nota = ctk.CTkFrame(d, fg_color="transparent")
+        pie_nota.pack(side="bottom", fill="x", padx=14, pady=(6, 0))
+        self.b_nota = boton(pie_nota, "Nota de venta", self._ver_nota,
+                            tipo="secundario", ancho=150)
+        self.b_nota.pack(side="right")
+        self.b_nota.configure(state="disabled")
         # Los botones van primero en el reparto: siempre se ven, aunque la
         # ventana sea chica (lo de arriba se achica, no ellos).
         pie.pack_configure(before=self._titulo)
+        pie_nota.pack_configure(after=pie)
         self._ayuda = ctk.CTkLabel(
             d, text="", anchor="w", justify="left", wraplength=390,
             text_color=e.COLOR_PRIMARIO, font=ctk.CTkFont(weight="bold"))
@@ -720,6 +730,7 @@ class PantallaVentasHechas(ctk.CTkFrame):
         else:
             self._nota.configure(text="")
         activa = v["estado"] == "activa"
+        self.b_nota.configure(state="normal")
         self.b_anular.configure(state="normal" if activa else "disabled")
         self.b_devolver.configure(state="disabled")
         self.b_cambiar.configure(state="disabled")
@@ -746,12 +757,18 @@ class PantallaVentasHechas(ctk.CTkFrame):
             cifra.configure(text="")
         self.t_lineas.vaciar()
         self.t_pagos.vaciar()
+        self.b_nota.configure(state="disabled")
         self.b_anular.configure(state="disabled")
         self.b_devolver.configure(state="disabled")
         self.b_cambiar.configure(state="disabled")
         self._ayuda.configure(text="")
 
     # ------------------------------------------------------------ acciones
+    def _ver_nota(self):
+        """La nota de venta de la venta elegida, para dársela al cliente."""
+        if self._venta:
+            ver_comprobante(self, self._venta["id"])
+
     def _cambiar_periodo(self, periodo):
         self._periodo = periodo
         self.refrescar()

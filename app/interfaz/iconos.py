@@ -127,7 +127,8 @@ ACCIONES = (
     ("clave de stock", 0xE8D7), ("contraseña", 0xE8D7),
     ("cambiar mi contraseña", 0xE8D7), ("cambiar contraseña", 0xE8D7),
     ("cambiar clave", 0xE8D7), ("cambiar su clave", 0xE8D7), ("cambiar la clave", 0xE8D7),
-    ("cambiar nombre", 0xE70F), ("cambiar", 0xE8AB),
+    ("cambiar nombre", 0xE70F), ("cambiar datos", 0xE70F),
+    ("cambiar", 0xE8AB),
     ("nuevo", 0xECC8), ("nueva", 0xECC8), ("crear", 0xECC8), ("agregar", 0xECC8),
     ("proveedor nuevo", 0xECC8),
     ("quitar", 0xE74D), ("descartar", 0xE74D),
@@ -142,6 +143,8 @@ ACCIONES = (
     ("pagar", 0xE8C7), ("a crédito", 0xE8C7), ("ver créditos", 0xE8C7),
     ("registrar compra", 0xE719),
     ("exportar", 0xE9F9),
+    ("nota de venta", 0xE8A5),      # hoja de documento
+    ("ver nota", 0xE8A5),
     ("enviar", 0xE724),
     ("nombres", 0xE8FD),
     ("copiar", 0xE8C8),

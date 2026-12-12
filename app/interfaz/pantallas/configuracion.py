@@ -92,16 +92,21 @@ class PantallaConfiguracion(ctk.CTkFrame):
         ctk.CTkLabel(panel, anchor="w", justify="left", wraplength=760,
                      text_color=e.COLOR_TEXTO_SUAVE,
                      text="El nombre se ve arriba en el programa, en la ventana "
-                          "de ingreso y en los Excel."
+                          "de ingreso y en los Excel. Los tres salen en la nota "
+                          "de venta que se lleva el cliente."
                      ).grid(row=1, column=0, columnspan=2, sticky="ew",
                             padx=16, pady=(0, 8))
         self._nombre_tienda = ctk.CTkLabel(
             panel, text="", anchor="w", font=ctk.CTkFont(weight="bold"))
-        self._nombre_tienda.grid(row=2, column=0, sticky="ew", padx=16,
-                                 pady=(0, 16))
-        boton(panel, "Cambiar nombre", self._cambiar_nombre_tienda,
-              "secundario", ancho=160).grid(row=2, column=1, padx=(8, 16),
-                                            pady=(0, 16))
+        self._nombre_tienda.grid(row=2, column=0, sticky="ew", padx=16)
+        self._datos_tienda = ctk.CTkLabel(
+            panel, text="", anchor="w", justify="left",
+            text_color=e.COLOR_TEXTO_SUAVE)
+        self._datos_tienda.grid(row=3, column=0, sticky="ew", padx=16,
+                                pady=(2, 16))
+        boton(panel, "Cambiar datos", self._cambiar_nombre_tienda,
+              "secundario", ancho=160).grid(row=2, column=1, rowspan=2,
+                                            padx=(8, 16), pady=(0, 16))
 
     # ------------------------------------------------------------ zona oculta
     def _crear_zona_oculta(self):
@@ -395,27 +400,39 @@ class PantallaConfiguracion(ctk.CTkFrame):
                             "ok")
 
     def _cambiar_nombre_tienda(self):
+        antes = tienda.datos()
+
         def accion(v):
             seguridad.comprobar_clave_dueno(v["dueno"],
-                                            lugar="Cambiar el nombre de la tienda")
-            antes = tienda.nombre()
+                                            lugar="Cambiar los datos de la tienda")
             tienda.guardar_nombre(v["nombre"])
-            accesos.anotar_cambio(
-                "Datos de la tienda",
-                f"Se cambió el nombre: «{antes}» → «{tienda.nombre()}»")
-        if pedir_formulario(
-                self, "Nombre de la tienda",
-                [("nombre", "Nombre de la tienda", False),
-                 ("dueno", "Clave de administración", True)],
-                "Guardar", accion):
+            tienda.guardar_direccion(v["direccion"])
+            tienda.guardar_telefono(v["telefono"])
+            ahora = tienda.datos()
+            cambios = [f"{clave}: «{antes[clave]}» → «{ahora[clave]}»"
+                       for clave in ("nombre", "direccion", "telefono")
+                       if antes[clave] != ahora[clave]]
+            if cambios:
+                accesos.anotar_cambio("Datos de la tienda", "; ".join(cambios))
+
+        campos = [("nombre", "Nombre de la tienda", False),
+                  ("direccion", "Dirección (opcional)", False),
+                  ("telefono", "Teléfono de la tienda", False),
+                  ("dueno", "Clave de administración", True)]
+        if pedir_formulario(self, "Datos de la tienda", campos, "Guardar",
+                            accion, valores=antes):
             self._cargar_tienda()
             ventana = self.winfo_toplevel()
             if hasattr(ventana, "actualizar_nombre"):
                 ventana.actualizar_nombre()
-            self.alerta.mostrar("El nombre de la tienda se guardó.", "ok")
+            self.alerta.mostrar("Los datos de la tienda se guardaron.", "ok")
 
     def _cargar_tienda(self):
-        self._nombre_tienda.configure(text=f"Nombre de la tienda:  {tienda.nombre()}")
+        d = tienda.datos()
+        self._nombre_tienda.configure(text=f"Nombre de la tienda:  {d['nombre']}")
+        self._datos_tienda.configure(
+            text=f"{d['direccion'] or 'Sin dirección'}   ·   "
+                 f"{('Tel. ' + d['telefono']) if d['telefono'] else 'Sin teléfono'}")
 
     def _crear_usuarios(self):
         panel = ctk.CTkFrame(self._cuerpo, border_width=1,
