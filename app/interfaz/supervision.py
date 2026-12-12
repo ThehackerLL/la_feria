@@ -29,6 +29,8 @@ RELOJ_MS = 15000           # cada cuánto se actualiza la hora
 AVISO_MS = 5000            # cuánto dura un aviso en la cápsula
 LARGO_NOMBRE = 18
 PRIMER_GESTO_MS = 3000     # el primer parpadeo, poco después de abrir
+PREPARAR_MS = 1200         # cuándo empezar a dibujar los cuadros de antemano
+PAUSA_PREPARAR_MS = 250    # descanso entre una animación y la siguiente
 GESTO_MS = (20000, 40000)  # luego, un parpadeo suelto cada 20 a 40 s (al azar)
 ALTO_OJO = 16              # solo el ojo, chico: se ve sin llamar la atención
 COLOR_OJO = e.COLOR_TEXTO      # todo el ojo de un solo color, oscuro y serio
@@ -78,7 +80,8 @@ class SenalSupervision(ctk.CTkFrame):
                                    text_color=e.COLOR_PELIGRO)
         self._punto.pack(side="left", padx=(12, 4), pady=2)
         # El ojo quieto; los cuadros del movimiento y de la pupila se dibujan
-        # la primera vez que hacen falta.
+        # poco después de abrir (ver _preparar_cuadros), para que la primera
+        # venta no se lleve ese trabajo encima.
         self._quieto = ojo_ia.imagen(ALTO_OJO, **_COLORES)
         self._cuadros = None          # el movimiento de siempre
         self._dilatar = {}            # la pupila que se dilata (y si mira la venta)
@@ -98,8 +101,35 @@ class SenalSupervision(ctk.CTkFrame):
         self._latir()
         self._reloj()
         self._tarea_gesto = self.after(PRIMER_GESTO_MS, self._gesto)
+        self.after(PREPARAR_MS, self._preparar_cuadros)
 
     # ------------------------------------------------------------ animación
+    def _preparar_cuadros(self, cuales=None):
+        """Dibuja de antemano los cuadros de cada movimiento del ojo.
+
+        Cada animación son unos 30 dibujos y cuesta un cuarto de segundo.
+        Hacerlo cuando toca significaba ese tirón justo al cobrar la primera
+        venta; hecho acá, al abrir, no se nota. Va de a uno, con una pausa
+        entre medio, para no congelar la pantalla mientras tanto.
+        """
+        if not self.winfo_exists():
+            return
+        if cuales is None:
+            cuales = ["parpadeo", False, True]      # False/True: mirar la venta
+        if not cuales:
+            return
+        cual, resto = cuales[0], cuales[1:]
+        if cual == "parpadeo":
+            if self._cuadros is None:
+                self._cuadros = self._dibujar(ojo_ia.parpadeo())
+        elif cual not in self._dilatar:
+            self._dilatar[cual] = self._dibujar(ojo_ia.dilatar(cual))
+        if resto:
+            self.after(PAUSA_PREPARAR_MS, lambda: self._preparar_cuadros(resto))
+
+    def _dibujar(self, valores):
+        return [ojo_ia.imagen(ALTO_OJO, **_COLORES, **v) for v in valores]
+
     def _latir(self):
         if not self.winfo_exists():
             return
@@ -122,9 +152,8 @@ class SenalSupervision(ctk.CTkFrame):
         """Hace el movimiento completo (unos 3 segundos) y espera un rato."""
         if not self.winfo_exists():
             return
-        if self._cuadros is None:
-            self._cuadros = [ojo_ia.imagen(ALTO_OJO, **_COLORES, **v)
-                             for v in ojo_ia.parpadeo()]
+        if self._cuadros is None:          # si todavía no se prepararon
+            self._cuadros = self._dibujar(ojo_ia.parpadeo())
         espera = random.randint(*GESTO_MS)
         if self.tk.call("clock", "milliseconds") >= self._ocupado_hasta:
             self._animar(self._cuadros)
@@ -152,10 +181,9 @@ class SenalSupervision(ctk.CTkFrame):
         """La pupila se dilata y vuelve, y el ojo parpadea (cobrar, quitar,
         descuento). mirar_venta=True (quitar, descuento): mientras se dilata
         mira hacia la venta y luego vuelve a mirarte de frente."""
-        if mirar_venta not in self._dilatar:
-            self._dilatar[mirar_venta] = [
-                ojo_ia.imagen(ALTO_OJO, **_COLORES, **v)
-                for v in ojo_ia.dilatar(mirar_venta)]
+        if mirar_venta not in self._dilatar:   # si todavía no se prepararon
+            self._dilatar[mirar_venta] = self._dibujar(
+                ojo_ia.dilatar(mirar_venta))
         cuadros = self._dilatar[mirar_venta]
         duracion = len(cuadros) * CUADRO_MS
         self._ocupado_hasta = self.tk.call("clock", "milliseconds") + duracion
