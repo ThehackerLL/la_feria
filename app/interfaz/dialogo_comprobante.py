@@ -120,16 +120,16 @@ class DialogoComprobante(ctk.CTkToplevel):
         except ValueError as problema:
             self._avisar(str(problema), e.COLOR_PELIGRO)
             return
+        if copiado:
+            # Se cierra sola: WhatsApp acaba de abrirse encima y lo que sigue
+            # (pegar y enviar) pasa allá, no acá.
+            self._cerrar()
+            return
         programa = ("WhatsApp" if donde == "app"
                     else "WhatsApp Web en el navegador")
-        if copiado:
-            self._avisar(f"Se abrió {programa} con el mensaje escrito. El PDF "
-                         "quedó copiado: pega con Ctrl+V y dale Enter.",
-                         e.COLOR_OK)
-        else:
-            self._avisar(f"Se abrió {programa} con el mensaje escrito, pero el "
-                         f"PDF no se pudo copiar. Está en:\n{pdf}",
-                         e.COLOR_AVISO)
+        self._avisar(f"Se abrió {programa} con el mensaje escrito, pero el "
+                     f"PDF no se pudo copiar. Está en:\n{pdf}",
+                     e.COLOR_AVISO)
 
     def _avisar(self, texto, color):
         self._error.configure(text=texto, text_color=color)

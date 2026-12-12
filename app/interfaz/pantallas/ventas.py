@@ -766,12 +766,9 @@ class PantallaVentas(ctk.CTkFrame):
                                    "principal", ancho=0)
         self._boton_espera.configure(height=44)
         iconos.poner(self._boton_espera, "Poner en espera", "#FFFFFF")
-        # Resumen corto. Va al final para que, si falta espacio, se recorte
-        # él y no los botones (en la ventana chica no entra: por eso el error
-        # del descuento se avisa arriba y no aquí).
-        self._resumen = ctk.CTkLabel(acciones, text="", anchor="w",
-                                     text_color=e.COLOR_TEXTO_SUAVE)
-        self._resumen.pack(side="left", padx=16)
+        # Acá iba «3 productos · 72 unidades». Se quitó: lo mismo está en la
+        # tabla de la venta y en la nota que se lleva el cliente, y en la
+        # ventana chica no entraba y salía cortado.
 
     @staticmethod
     def _corto(texto, largo=20):
@@ -843,11 +840,6 @@ class PantallaVentas(ctk.CTkFrame):
         self._lbl_descuento.configure(text=moneda(descuento))
         self._total.configure(text=moneda(total))
         self._avisar_descuento(error)
-        if self._lineas:
-            texto = f"{len(self._lineas)} productos · {entero(unidades)} unidades"
-        else:
-            texto = ""                      # sin productos no hace falta decir nada
-        self._resumen.configure(text=texto, text_color=e.COLOR_TEXTO_SUAVE)
 
     def _avisar_descuento(self, error):
         """El descuento mal escrito se avisa arriba, no abajo.
