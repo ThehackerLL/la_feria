@@ -18,11 +18,12 @@ from app.interfaz import estilos as e, iconos
 from app.interfaz.componentes import boton
 from app.servicios import comprobante, whatsapp
 
-# Lo que ocupan el título, el texto de ayuda y los botones alrededor de la
-# imagen: sirve para calcular cuánto le queda a la nota sin salirse de la
-# ventana del programa (que en la más chica mide 690 de alto).
-_MARCO = 252
-_ALTO_MINIMO, _ALTO_MAXIMO = 320, 760
+# La nota se ve siempre del mismo tamaño, el chico: es para mirarla un
+# momento y mandarla, no para leerla a pantalla completa. Solo se achica más
+# si la ventana del programa fuera todavía más baja que la mínima (690).
+_MARCO = 252            # lo que ocupan el título, la ayuda y los botones
+_ALTO_NOTA = 430        # alto de la imagen de la nota, en puntos
+_ALTO_MINIMO = 320
 
 
 class DialogoComprobante(ctk.CTkToplevel):
@@ -130,11 +131,11 @@ class DialogoComprobante(ctk.CTkToplevel):
     def _medidas(self, padre):
         """La imagen entra siempre: se achica guardando la proporción.
 
-        Se mide contra la ventana del programa, así que en una pantalla
-        grande la nota se ve grande y en la ventana chica igual entra entera.
+        Mide igual en pantalla grande y chica; solo cede si la ventana del
+        programa no le da ni eso.
         """
         disponible = padre.winfo_toplevel().winfo_height() - _MARCO
-        tope = max(_ALTO_MINIMO, min(_ALTO_MAXIMO, disponible))
+        tope = max(_ALTO_MINIMO, min(_ALTO_NOTA, disponible))
         ancho, alto = self._imagen.size
         if alto > tope:
             ancho = round(ancho * tope / alto)
