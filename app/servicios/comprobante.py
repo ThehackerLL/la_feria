@@ -12,11 +12,12 @@ El dibujo usa las fuentes de Windows (Segoe UI). Si no estuvieran, cae en la
 fuente que traiga Pillow para que nunca reviente.
 """
 import tempfile
+import time
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from app.servicios import anulaciones, tienda
+from app.servicios import anulaciones, clientes, tienda
 from app.utilidades.formato import moneda
 
 DOCENA = 12
@@ -85,6 +86,14 @@ def _estado(venta):
     return "PAGADO", _OK, _OK_FONDO
 
 
+def _telefono_cliente(cliente_id, con=None):
+    """El teléfono del cliente de la venta, o '' si fue a público general."""
+    if not cliente_id:
+        return ""
+    cliente = clientes.obtener_cliente(cliente_id, con=con)
+    return cliente.telefono if cliente else ""
+
+
 def datos(venta_id, con=None):
     """Todo lo que sale en la nota de venta. None si la venta no existe."""
     venta = anulaciones.detalle_venta(venta_id, con=con)
@@ -98,6 +107,7 @@ def datos(venta_id, con=None):
     sello, color, fondo = _estado(venta)
     return {"tienda": tienda.datos(con), "numero": venta["numero"],
             "fecha": fecha, "hora": hora, "cliente": venta["cliente"],
+            "cliente_telefono": _telefono_cliente(venta["cliente_id"], con),
             "vendedor": venta["vendedor"] or "—", "lineas": lineas,
             "subtotal": venta["subtotal"], "descuento": venta["descuento"],
             "total": venta["total"], "pagado": venta["pagado"],
@@ -273,18 +283,40 @@ def _acortar(dibujo, texto_, fuente, ancho):
     return texto_.rstrip() + "…"
 
 
+def carpeta_temporal():
+    """Donde se dejan las notas mientras se mandan o se imprimen."""
+    return Path(tempfile.gettempdir()) / "la_feria_notas"
+
+
+def _limpiar_viejas(carpeta, horas=24):
+    """Borra las notas de días anteriores que quedaron ahí.
+
+    No se pueden borrar apenas se mandan: si el PDF está en el portapapeles,
+    quien atiende todavía no lo pegó. Entonces se limpian las de antes, cada
+    vez que se hace una nueva.
+    """
+    limite = time.time() - horas * 3600
+    for archivo in carpeta.glob("Nota de venta *"):
+        try:
+            if archivo.stat().st_mtime < limite:
+                archivo.unlink()
+        except OSError:
+            pass
+
+
 def archivos(venta_id, carpeta=None, con=None):
     """Dibuja la nota y la deja en PDF y en imagen. Devuelve (pdf, png).
 
-    Por omisión van a una carpeta temporal: son para mandar o imprimir en el
-    momento, no para guardarlas. Quien las use debe borrarlas (ver `borrar`).
+    Por omisión van a una carpeta temporal de Windows: son para mandar o
+    imprimir en el momento, no para guardarlas. Las de más de un día se
+    borran solas en la siguiente llamada.
     """
     img = imagen(venta_id, con=con)
     if img is None:
         raise ValueError("Esa venta no existe.")
-    destino = Path(carpeta) if carpeta else Path(tempfile.mkdtemp(
-        prefix="nota_venta_"))
+    destino = Path(carpeta) if carpeta else carpeta_temporal()
     destino.mkdir(parents=True, exist_ok=True)
+    _limpiar_viejas(destino)
     nombre = f"Nota de venta {datos(venta_id, con=con)['numero']}"
     pdf, png = destino / f"{nombre}.pdf", destino / f"{nombre}.png"
     img.save(png)
@@ -293,12 +325,9 @@ def archivos(venta_id, carpeta=None, con=None):
 
 
 def borrar(*rutas):
-    """Borra las notas temporales ya enviadas. Nunca falla."""
+    """Borra notas temporales. Nunca falla."""
     for ruta in rutas:
         try:
-            ruta = Path(ruta)
-            ruta.unlink(missing_ok=True)
-            if ruta.parent.name.startswith("nota_venta_"):
-                ruta.parent.rmdir()
+            Path(ruta).unlink(missing_ok=True)
         except OSError:
             pass

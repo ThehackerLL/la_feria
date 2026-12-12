@@ -1,18 +1,22 @@
-"""Ventana que muestra la nota de venta del cliente y deja guardarla en PDF.
+"""Ventana que muestra la nota de venta del cliente, la manda o la guarda.
 
 Se abre desde Ventas (apenas se cobra) y desde Ventas hechas (para una venta
 de otro día). La nota se dibuja en el momento con los datos guardados de la
-venta: no hay archivos acumulándose en el disco. Solo se crea un archivo si
-quien atiende aprieta «Guardar PDF», y lo guarda donde él elija.
+venta: no se guardan archivos salvo que se pidan.
+
+«Enviar por WhatsApp» solo se puede si el cliente de esa venta tiene un
+celular guardado (una venta a público general no tiene a quién mandarle).
+Deja el PDF copiado y abre el chat; el último paso —pegar y enviar— lo hace
+la persona, porque WhatsApp no deja que un programa mande mensajes solo.
 """
 import os
 from tkinter import filedialog
 
 import customtkinter as ctk
 
-from app.interfaz import estilos as e
+from app.interfaz import estilos as e, iconos
 from app.interfaz.componentes import boton
-from app.servicios import comprobante
+from app.servicios import comprobante, whatsapp
 
 # Lo que ocupan el título, el texto de ayuda y los botones alrededor de la
 # imagen: sirve para calcular cuánto le queda a la nota sin salirse de la
@@ -49,20 +53,79 @@ class DialogoComprobante(ctk.CTkToplevel):
                      image=ctk.CTkImage(self._imagen, size=(ancho, alto))
                      ).pack(padx=18)
 
-        self._error = ctk.CTkLabel(cuerpo, text="", anchor="w",
-                                   text_color=e.COLOR_PELIGRO,
+        self._error = ctk.CTkLabel(cuerpo, text="", anchor="w", justify="left",
+                                   wraplength=ancho - 20,
                                    font=ctk.CTkFont(weight="bold"))
         self._error.pack(fill="x", padx=18, pady=(8, 0))
         pie = ctk.CTkFrame(cuerpo, fg_color="transparent")
         pie.pack(fill="x", padx=18, pady=(8, 16))
         boton(pie, "Cerrar", self._cerrar, "secundario",
-              ancho=110).pack(side="right")
-        boton(pie, "Guardar PDF", self._guardar, "principal",
-              ancho=150).pack(side="right", padx=(0, 8))
+              ancho=100).pack(side="right")
+        boton(pie, "Guardar PDF", self._guardar, "secundario",
+              ancho=140).pack(side="right", padx=(0, 8))
+        self._b_whatsapp = boton(pie, "Enviar por WhatsApp", self._enviar,
+                                 "ok", ancho=190)
+        self._b_whatsapp.pack(side="right", padx=(0, 8))
+        self._preparar_whatsapp()
 
         self.protocol("WM_DELETE_WINDOW", self._cerrar)
         self.bind("<Escape>", lambda _ev: self._cerrar())
         self._centrar(padre)
+
+    # ------------------------------------------------------------- WhatsApp
+    def _preparar_whatsapp(self):
+        """Apaga el botón y dice por qué, cuando no se le puede mandar."""
+        telefono = self._datos["cliente_telefono"]
+        if not telefono:
+            motivo = ("Esta venta no tiene cliente con teléfono, así que no "
+                      "hay a quién mandársela. Guárdala en PDF.")
+        elif not whatsapp.es_celular(telefono):
+            motivo = (f"El teléfono del cliente ({telefono}) no es un celular: "
+                      "WhatsApp solo funciona con celulares.")
+        else:
+            return
+        # Apagado y además gris: un botón verde apagado sigue pareciendo que
+        # se puede apretar.
+        self._b_whatsapp.configure(state="disabled", fg_color=e.COLOR_NEUTRO,
+                                   hover_color=e.COLOR_NEUTRO,
+                                   text_color=e.COLOR_TEXTO_SUAVE)
+        iconos.marcar(self._b_whatsapp, "Enviar por WhatsApp",
+                      e.COLOR_TEXTO_SUAVE)
+        self._avisar(motivo, e.COLOR_TEXTO_SUAVE)
+
+    def _mensaje(self):
+        """El texto que va escrito en el chat, antes de pegar el PDF."""
+        d = self._datos
+        return (f"Hola. Le mandamos su nota de venta {d['numero']} de "
+                f"{d['tienda']['nombre']}. ¡Gracias por su compra!")
+
+    def _enviar(self):
+        try:
+            pdf, _png = comprobante.archivos(self._venta_id)
+        except (OSError, ValueError) as problema:
+            self._avisar(f"No se pudo preparar el PDF ({problema}).",
+                         e.COLOR_PELIGRO)
+            return
+        copiado = whatsapp.copiar_archivo(pdf)
+        try:
+            donde = whatsapp.abrir_chat(self._datos["cliente_telefono"],
+                                        self._mensaje())
+        except ValueError as problema:
+            self._avisar(str(problema), e.COLOR_PELIGRO)
+            return
+        programa = ("WhatsApp" if donde == "app"
+                    else "WhatsApp Web en el navegador")
+        if copiado:
+            self._avisar(f"Se abrió {programa} con el mensaje escrito. El PDF "
+                         "quedó copiado: pega con Ctrl+V y dale Enter.",
+                         e.COLOR_OK)
+        else:
+            self._avisar(f"Se abrió {programa} con el mensaje escrito, pero el "
+                         f"PDF no se pudo copiar. Está en:\n{pdf}",
+                         e.COLOR_AVISO)
+
+    def _avisar(self, texto, color):
+        self._error.configure(text=texto, text_color=color)
 
     def _medidas(self, padre):
         """La imagen entra siempre: se achica guardando la proporción.
@@ -92,11 +155,11 @@ class DialogoComprobante(ctk.CTkToplevel):
             else:
                 self._imagen.save(ruta, "PDF", resolution=150)
         except OSError as problema:
-            self._error.configure(
-                text=f"No se pudo guardar ahí ({problema.strerror or problema}). "
-                     "Prueba con otra carpeta.")
+            self._avisar(f"No se pudo guardar ahí "
+                         f"({problema.strerror or problema}). Prueba con otra "
+                         "carpeta.", e.COLOR_PELIGRO)
             return
-        self._error.configure(text="")
+        self._avisar("", e.COLOR_TEXTO_SUAVE)
         try:
             os.startfile(ruta)          # se abre para que lo vea y lo imprima
         except OSError:

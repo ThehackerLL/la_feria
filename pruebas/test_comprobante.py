@@ -6,7 +6,7 @@ from pathlib import Path
 from app import config
 from app.base_datos.esquema import crear_tablas
 from app.servicios import (anulaciones, caja, clientes, comprobante,
-                           inventario, tienda, ventas)
+                           inventario, tienda, ventas, whatsapp)
 
 EF = "Efectivo"
 
@@ -123,15 +123,42 @@ class PruebasArchivos(BaseTest):
         self.assertEqual(img.size[0], comprobante.ANCHO)
         self.assertGreater(img.size[1], 400)
 
-        pdf, png = comprobante.archivos(v["venta_id"])
+        carpeta = Path(self.tmp.name) / "notas"
+        pdf, png = comprobante.archivos(v["venta_id"], carpeta=carpeta)
         self.assertTrue(pdf.exists() and png.exists())
         self.assertGreater(pdf.stat().st_size, 1000)
         self.assertIn(v["numero"], pdf.name)
 
-        carpeta = pdf.parent
         comprobante.borrar(pdf, png)
         self.assertFalse(pdf.exists())
-        self.assertFalse(carpeta.exists())        # no deja basura
+        self.assertFalse(png.exists())
+
+    def test_las_notas_viejas_se_borran_solas(self):
+        import os, time
+        v = self.vender(12)
+        carpeta = Path(self.tmp.name) / "notas"
+        carpeta.mkdir()
+        vieja = carpeta / "Nota de venta V-009999.pdf"   # de otro día
+        vieja.write_bytes(b"vieja")
+        ayer = time.time() - 48 * 3600
+        os.utime(vieja, (ayer, ayer))
+        otra = carpeta / "cualquier_cosa.txt"       # no es una nota: no se toca
+        otra.write_bytes(b"x")
+        os.utime(otra, (ayer, ayer))
+
+        pdf, _png = comprobante.archivos(v["venta_id"], carpeta=carpeta)
+        self.assertFalse(vieja.exists())
+        self.assertTrue(otra.exists())
+        self.assertTrue(pdf.exists())
+
+    def test_telefono_del_cliente_para_mandarsela(self):
+        cliente = clientes.crear_cliente("Rosa Mamani", "987111222")
+        v = self.vender(12, cliente_id=cliente.id)
+        self.assertEqual(comprobante.datos(v["venta_id"])["cliente_telefono"],
+                         "987111222")
+        suelta = self.vender(12)                   # público general
+        self.assertEqual(comprobante.datos(suelta["venta_id"])
+                         ["cliente_telefono"], "")
 
     def test_borrar_lo_que_ya_no_esta_no_falla(self):
         comprobante.borrar(Path(self.tmp.name) / "no_existe.pdf")
@@ -139,6 +166,36 @@ class PruebasArchivos(BaseTest):
     def test_archivos_de_una_venta_que_no_existe(self):
         with self.assertRaises(ValueError):
             comprobante.archivos(9999)
+
+
+class PruebasWhatsApp(unittest.TestCase):
+    def test_numero_con_codigo_de_pais(self):
+        self.assertEqual(whatsapp.numero("987 654 321"), "51987654321")
+        self.assertEqual(whatsapp.numero("987654321"), "51987654321")
+        self.assertEqual(whatsapp.numero("51987654321"), "51987654321")
+        self.assertEqual(whatsapp.numero("+51 987-654-321"), "51987654321")
+
+    def test_los_que_no_sirven(self):
+        for malo in ("", None, "4235566", "(01) 423 5566", "123456789"):
+            self.assertEqual(whatsapp.numero(malo), "", malo)
+            self.assertFalse(whatsapp.es_celular(malo), malo)
+
+    def test_enlace_lleva_numero_y_mensaje(self):
+        enlace = whatsapp.enlace("987654321", "Hola, su nota V-000382")
+        self.assertTrue(enlace.startswith(whatsapp.WEB))
+        self.assertIn("phone=51987654321", enlace)
+        self.assertIn("V-000382", enlace)
+
+    def test_sin_telefono_dice_por_que(self):
+        with self.assertRaises(ValueError) as caso:
+            whatsapp.enlace("", "hola")
+        self.assertIn("no tiene teléfono", str(caso.exception))
+        with self.assertRaises(ValueError) as caso:
+            whatsapp.enlace("4235566", "hola")
+        self.assertIn("celular", str(caso.exception))
+
+    def test_copiar_un_archivo_que_no_existe(self):
+        self.assertFalse(whatsapp.copiar_archivo("D:/no/existe/nada.pdf"))
 
 
 class PruebasDatosTienda(unittest.TestCase):
