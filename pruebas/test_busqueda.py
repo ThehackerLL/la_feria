@@ -101,6 +101,15 @@ class PruebasBusqueda(unittest.TestCase):
         self.assertEqual(self.nombres("boxer talla l"), ["Boxer caballero talla L"])
         self.assertEqual(self.nombres("2-4"), ["Calzón niña estampado 2-4 años"])
 
+    def test_signos_raros_no_encuentran_nada(self):
+        """«.........0» no debe traer la talla 0: los puntos cuentan."""
+        self.assertEqual(self.nombres("........0"), [])
+        self.assertEqual(self.nombres("pantalon?"), [])
+        self.assertEqual(self.nombres("#001"), [])
+        # El guion y el espacio sí son separadores de siempre
+        self.assertTrue(self.nombres("2-4"))
+        self.assertTrue(self.nombres("pantalon bebe"))
+
     def test_vacio_trae_todos(self):
         self.assertEqual(len(self.nombres("")), 19)
 

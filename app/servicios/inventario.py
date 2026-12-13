@@ -182,6 +182,17 @@ def _numero_de_codigo(pieza):
     return len(pieza) > 1 and pieza.startswith("0")
 
 
+def _solo_letras_y_numeros(palabra):
+    """True si la palabra son letras, números, guiones o espacios y nada más.
+
+    Los guiones se aceptan porque los llevan los códigos («POL-001») y las
+    tallas en rango («2-4»). Cualquier otro signo (puntos, comas, #…) hace
+    que no encuentre nada: si no, «.........0» tiraba los puntos y buscaba
+    el 0 como si no se hubiera escrito nada raro.
+    """
+    return bool(re.fullmatch(r"[a-z0-9ñ]+", re.sub(r"[-\s]+", "", palabra)))
+
+
 def _parece_codigo(palabra):
     """True si lo escrito mezcla letras y números («pol-001», «pan016»).
 
@@ -222,6 +233,8 @@ def coincide(texto, producto):
         return any(w.startswith(pieza) for w in letras)
 
     for palabra in escrito:
+        if not _solo_letras_y_numeros(palabra):
+            return False                   # escribió signos raros
         if _parece_codigo(palabra):
             # Un código se busca SOLO contra el código. Si no, «POL-001» se
             # partía en «pol» y «001», y el 001 (que es 1) encontraba a
