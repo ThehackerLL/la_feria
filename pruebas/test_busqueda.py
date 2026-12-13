@@ -84,6 +84,16 @@ class PruebasBusqueda(unittest.TestCase):
         # Y buscar por nombre sigue funcionando igual
         self.assertEqual(len(self.nombres("polo basico")), 2)
 
+    def test_un_numero_con_ceros_adelante_es_un_codigo(self):
+        """«002» busca códigos, no la talla 2: nadie escribe «talla 002»."""
+        dos = self.nombres("002")
+        self.assertTrue(dos, "debería encontrar los códigos que terminan en 002")
+        for nombre in dos:
+            self.assertIn("-002", inventario.buscar_por_nombre(nombre).codigo)
+        # La talla 2 se sigue buscando escribiendo 2, no 002
+        self.assertNotIn("Pantalón de bebé talla 2", dos)
+        self.assertIn("Pantalón de bebé talla 2", self.nombres("talla 2"))
+
     def test_tallas_con_letras_y_rangos(self):
         self.assertEqual(self.nombres("boxer xl"), ["Boxer caballero talla XL"])
         self.assertEqual(self.nombres("boxer talla l"), ["Boxer caballero talla L"])

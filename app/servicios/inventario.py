@@ -151,6 +151,16 @@ def _piezas(texto):
     return re.findall(r"[a-z0-9ñ]+", texto)
 
 
+def _numero_de_codigo(pieza):
+    """True si ese número es parte de un código y no una talla.
+
+    Nadie escribe «talla 002»: los ceros adelante solo aparecen en los
+    códigos («PAN-016»). Así «0» sigue encontrando la talla 0 y «002»
+    encuentra los códigos que terminan en 002.
+    """
+    return len(pieza) > 1 and pieza.startswith("0")
+
+
 def _parece_codigo(palabra):
     """True si lo escrito mezcla letras y números («pol-001», «pan016»).
 
@@ -165,6 +175,8 @@ def coincide(texto, producto):
     - cada palabra escrita tiene que encontrarse (en cualquier orden);
     - un NÚMERO tiene que ser un número completo del nombre o la categoría:
       «0» encuentra «talla 0», pero no el 0 de «talla 10» ni los del código;
+    - un número con ceros adelante es parte de un código, no una talla:
+      «002» encuentra los códigos que terminan en 002, no la talla 2;
     - una palabra encuentra las palabras que EMPIEZAN así: «pantal» encuentra
       «Pantalón», «bebe» encuentra «bebé» (no trozos del medio);
     - lo que mezcla letras y números es un CÓDIGO y solo busca en el código:
@@ -177,8 +189,12 @@ def coincide(texto, producto):
     numeros = {int(w) for w in palabras if w.isdigit()}
     letras = [w for w in palabras if not w.isdigit()] + _piezas(codigo)
 
+    numeros_codigo = [p for p in _piezas(codigo) if p.isdigit()]
+
     def encuentra(pieza):
         if pieza.isdigit():
+            if _numero_de_codigo(pieza):
+                return any(n.startswith(pieza) for n in numeros_codigo)
             return int(pieza) in numeros
         return any(w.startswith(pieza) for w in letras)
 
