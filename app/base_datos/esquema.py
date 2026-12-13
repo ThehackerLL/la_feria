@@ -1,10 +1,6 @@
 """Creación de las tablas (Etapa 1: productos y compras; Etapa 2: ventas;
 Etapa 5: crédito de clientes; compras: proveedores y deudas a proveedores)."""
-import random
-
 from app.base_datos.conexion import transaccion
-
-MIGRACION_CODIGOS = "codigos_al_azar"
 
 TABLAS = """
 CREATE TABLE IF NOT EXISTS productos (
@@ -205,64 +201,6 @@ def _precio_mayor_por_docena(con):
     con.execute("INSERT INTO migraciones (nombre) VALUES (?)", (nombre,))
 
 
-def _falta_migracion(con, nombre):
-    con.execute("CREATE TABLE IF NOT EXISTS migraciones ("
-                "nombre TEXT PRIMARY KEY, "
-                "fecha  TEXT NOT NULL DEFAULT (datetime('now', 'localtime')))")
-    return con.execute("SELECT 1 FROM migraciones WHERE nombre = ?",
-                       (nombre,)).fetchone() is None
-
-
-def _codigos_al_azar():
-    """Una sola vez: le da a cada producto un número único y al azar.
-
-    Antes el número era un correlativo por familia, así que había un 001 en
-    cada categoría y escribir «001» en el buscador traía diez productos.
-    Ahora el número identifica a uno solo; el prefijo sigue diciendo la
-    categoría.
-
-    Va fuera de la transacción de `crear_tablas` porque primero hace un
-    respaldo: es la única migración que reescribe datos que se ven. Si el
-    respaldo falla no se renumera nada y se vuelve a intentar la próxima vez.
-    """
-    with transaccion() as con:
-        if not _falta_migracion(con, MIGRACION_CODIGOS):
-            return
-        filas = con.execute("SELECT id, codigo FROM productos "
-                            "ORDER BY id").fetchall()
-    if not filas:                            # base nueva: nada que renumerar
-        with transaccion() as con:
-            con.execute("INSERT INTO migraciones (nombre) VALUES (?)",
-                        (MIGRACION_CODIGOS,))
-        return
-    from app.servicios import respaldos
-    try:
-        respaldos.crear(respaldos.PREVIO)
-    except (ValueError, OSError):
-        return                               # sin respaldo no se toca nada
-
-    digitos = inventario_digitos(len(filas))
-    numeros = random.sample(range(1, 10 ** digitos), len(filas))
-    with transaccion() as con:
-        # Dos pasadas: si se pusieran los definitivos de una, el código nuevo
-        # de uno podría chocar con el que todavía tiene otro.
-        for fila in filas:
-            con.execute("UPDATE productos SET codigo = ? WHERE id = ?",
-                        (f"TMP-{fila['id']}", fila["id"]))
-        for fila, numero in zip(filas, numeros):
-            viejo = fila["codigo"]
-            prefijo = viejo.rsplit("-", 1)[0] if "-" in viejo else viejo[:3]
-            con.execute("UPDATE productos SET codigo = ? WHERE id = ?",
-                        (f"{prefijo}-{numero:0{digitos}d}", fila["id"]))
-        con.execute("INSERT INTO migraciones (nombre) VALUES (?)",
-                    (MIGRACION_CODIGOS,))
-
-
-def inventario_digitos(cuantos):
-    from app.servicios.inventario import _digitos_necesarios
-    return _digitos_necesarios(cuantos)
-
-
 def crear_tablas():
     """Crea las tablas si todavía no existen (es seguro llamarla siempre)."""
     with transaccion() as con:
@@ -273,4 +211,3 @@ def crear_tablas():
         huella.preparar(con, rellenar=True)
         from app.servicios import gastos      # gastos del negocio (no se borran)
         gastos.preparar(con)
-    _codigos_al_azar()

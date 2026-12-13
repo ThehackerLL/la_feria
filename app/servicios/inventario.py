@@ -111,6 +111,9 @@ def _generar_codigo(con, categoria):
     El número es único entre TODOS los productos (no por familia), así
     escribir solo los dígitos en el buscador lleva a un único producto. Al
     azar y no correlativo: el número no dice nada, solo identifica.
+
+    Los códigos que ya existen NO se tocan nunca: en las tiendas que ya usan
+    el programa están anotados en papel. Esto vale solo para los nuevos.
     """
     prefijo = prefijo_categoria(categoria)
     usados = _numeros_usados(con)
