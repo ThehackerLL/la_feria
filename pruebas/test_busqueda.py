@@ -64,6 +64,26 @@ class PruebasBusqueda(unittest.TestCase):
         self.assertEqual(self.nombres(codigo), ["Pantalón de bebé talla 10"])
         self.assertGreater(len(self.nombres(codigo[:-1])), 1)
 
+    def test_el_codigo_no_trae_otros_con_ese_numero_en_el_nombre(self):
+        """«POL-001» trae ese y nada más, aunque otros nombres lleven un 1."""
+        inventario.crear_producto("Polo Basico de varon 20 al 1", "Polos",
+                                  costo=18, precio_unidad=30, precio_mayor=18,
+                                  stock=28, codigo="POL-001")
+        inventario.crear_producto("Polo Basico cuello V - 30 al 1", "Polos",
+                                  costo=12, precio_unidad=20, precio_mayor=15,
+                                  stock=45, codigo="POL-003")
+        inventario.crear_producto("Polo Manga larga - Yerssi 24 al 1", "Polos",
+                                  costo=20, precio_unidad=40, precio_mayor=24,
+                                  stock=5, codigo="POL-016")
+        self.assertEqual(self.nombres("POL-001"),
+                         ["Polo Basico de varon 20 al 1"])
+        self.assertEqual(self.nombres("pol-016"),
+                         ["Polo Manga larga - Yerssi 24 al 1"])
+        # El comienzo del código sí trae a todos los de esa familia
+        self.assertEqual(len(self.nombres("POL-0")), 3)
+        # Y buscar por nombre sigue funcionando igual
+        self.assertEqual(len(self.nombres("polo basico")), 2)
+
     def test_tallas_con_letras_y_rangos(self):
         self.assertEqual(self.nombres("boxer xl"), ["Boxer caballero talla XL"])
         self.assertEqual(self.nombres("boxer talla l"), ["Boxer caballero talla L"])

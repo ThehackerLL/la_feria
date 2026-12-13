@@ -151,6 +151,15 @@ def _piezas(texto):
     return re.findall(r"[a-z0-9ñ]+", texto)
 
 
+def _parece_codigo(palabra):
+    """True si lo escrito mezcla letras y números («pol-001», «pan016»).
+
+    Las tallas en rango («2-4») son solo números: esas no son códigos.
+    """
+    return (any(c.isalpha() for c in palabra)
+            and any(c.isdigit() for c in palabra))
+
+
 def coincide(texto, producto):
     """True si lo escrito encuentra a este producto. Reglas:
     - cada palabra escrita tiene que encontrarse (en cualquier orden);
@@ -158,7 +167,9 @@ def coincide(texto, producto):
       «0» encuentra «talla 0», pero no el 0 de «talla 10» ni los del código;
     - una palabra encuentra las palabras que EMPIEZAN así: «pantal» encuentra
       «Pantalón», «bebe» encuentra «bebé» (no trozos del medio);
-    - el código se encuentra escribiéndolo («PAN-016», «pan-01»…);
+    - lo que mezcla letras y números es un CÓDIGO y solo busca en el código:
+      «POL-001» trae ese producto y ninguno más, aunque otros nombres
+      tengan un 1 suelto;
     - «de», «la», «el»… no cuentan."""
     escrito = [w for w in normalizar(texto).split() if w not in _PALABRAS_VACIAS]
     codigo = normalizar(producto.codigo)
@@ -172,8 +183,13 @@ def coincide(texto, producto):
         return any(w.startswith(pieza) for w in letras)
 
     for palabra in escrito:
-        if codigo.startswith(palabra) and any(c.isdigit() for c in palabra):
-            continue                       # escribió el código (o su comienzo)
+        if _parece_codigo(palabra):
+            # Un código se busca SOLO contra el código. Si no, «POL-001» se
+            # partía en «pol» y «001», y el 001 (que es 1) encontraba a
+            # cualquier producto con un 1 en el nombre: «Polo … 20 al 1».
+            if not codigo.startswith(palabra):
+                return False
+            continue
         piezas = _piezas(palabra)
         if not piezas or not all(encuentra(p) for p in piezas):
             return False
