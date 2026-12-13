@@ -171,6 +171,12 @@ POR_CODIGO, POR_PRODUCTO, AMBOS = "codigo", "producto", "ambos"
 MODOS_BUSQUEDA = (POR_CODIGO, POR_PRODUCTO, AMBOS)
 NOMBRE_MODO = {POR_CODIGO: "Por código", POR_PRODUCTO: "Por producto",
                AMBOS: "Por código y producto"}
+ETIQUETA_BUSCADOR = {POR_CODIGO: "Buscar por código (F2)",
+                     POR_PRODUCTO: "Buscar por producto (F2)",
+                     AMBOS: "Buscar por código o nombre (F2)"}
+AYUDA_BUSCADOR = {POR_CODIGO: "Código: 934, pan934, PAN-934",
+                  POR_PRODUCTO: "Nombre o categoría del producto",
+                  AMBOS: "Código, nombre o categoría"}
 AYUDA_MODO = {
     POR_CODIGO: "Se escribe el código: 934, pan934, PAN-934. Lo más rápido "
                 "si tu gente se sabe los códigos.",

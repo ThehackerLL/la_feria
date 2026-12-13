@@ -463,6 +463,7 @@ class PantallaVentas(ctk.CTkFrame):
             self._producto = inventario.obtener_producto(self._producto.id)
             if self._producto is None or not self._producto.activo:
                 self._producto = None
+        self._poner_etiqueta_buscador()
         self._buscar()
         self._mostrar_elegido()
         self._franja.refrescar()
@@ -470,6 +471,12 @@ class PantallaVentas(ctk.CTkFrame):
         # descuento sigue mal, al volver hay que volver a avisarlo.
         self._aviso_descuento = ""
         self._recalcular()
+
+    def _poner_etiqueta_buscador(self):
+        """El buscador dice dónde está buscando (Configuración → Búsqueda)."""
+        modo = inventario.modo_busqueda()
+        self.f_buscar.poner_etiqueta(inventario.ETIQUETA_BUSCADOR[modo])
+        self.f_buscar.poner_ayuda(inventario.AYUDA_BUSCADOR[modo])
 
     def _buscar(self):
         texto = self.f_buscar.obtener()

@@ -11,7 +11,11 @@ from app.servicios import inventario
 class PruebasBusqueda(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self._original = (config.DATOS_DIR, config.DB_PATH)
+        self._original = (config.DATOS_BASE, config.DATOS_DIR, config.DB_PATH)
+        # También DATOS_BASE: ahí vive ajustes.json, con el modo de búsqueda.
+        # Sin esto las pruebas leían el ajuste real de esta PC y cambiaban de
+        # resultado según cómo estuviera puesto el programa.
+        config.DATOS_BASE = Path(self.tmp.name)
         config.DATOS_DIR = Path(self.tmp.name)
         config.DB_PATH = config.DATOS_DIR / "prueba.db"
         crear_tablas()
@@ -30,7 +34,7 @@ class PruebasBusqueda(unittest.TestCase):
                                   costo=2.5, precio_unidad=6)
 
     def tearDown(self):
-        config.DATOS_DIR, config.DB_PATH = self._original
+        config.DATOS_BASE, config.DATOS_DIR, config.DB_PATH = self._original
         self.tmp.cleanup()
 
     def nombres(self, texto):
@@ -142,19 +146,8 @@ class PruebasModoDeBusqueda(unittest.TestCase):
     """Configuración → Búsqueda: por código, por producto o por los dos."""
 
     # Los mismos productos de arriba, sin repetir sus pruebas.
-    _crear_productos = PruebasBusqueda.setUp
-
-    def setUp(self):
-        self._base = config.DATOS_BASE
-        self._crear_productos()          # deja self._original y self.tmp
-        # El modo se guarda en ajustes.json, que vive en DATOS_BASE: se manda
-        # también a la carpeta temporal para no tocar el del proyecto.
-        config.DATOS_BASE = config.DATOS_DIR
-
-    def tearDown(self):
-        config.DATOS_BASE = self._base
-        config.DATOS_DIR, config.DB_PATH = self._original
-        self.tmp.cleanup()
+    setUp = PruebasBusqueda.setUp
+    tearDown = PruebasBusqueda.tearDown
 
     def nombres(self, texto, modo=None):
         return [p.nombre for p in inventario.buscar_productos(texto, modo=modo)]

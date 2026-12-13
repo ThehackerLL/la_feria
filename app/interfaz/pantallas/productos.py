@@ -96,6 +96,8 @@ class PantallaProductos(ctk.CTkFrame):
     # --------------------------------------------------------------- refrescar
     def refrescar(self):
         """Vuelve a leer la base de datos y dibuja resumen y tabla."""
+        self.buscador.poner_ayuda(
+            inventario.AYUDA_BUSCADOR[inventario.modo_busqueda()])
         resumen = inventario.resumen_stock()
         self._tarjetas["productos"].actualizar(entero(resumen["productos"]))
         self._tarjetas["unidades"].actualizar(entero(resumen["unidades"]))

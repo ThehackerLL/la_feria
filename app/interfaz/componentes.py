@@ -43,10 +43,19 @@ class Campo(ctk.CTkFrame):
 
     def __init__(self, padre, etiqueta, ancho=200, ayuda=""):
         super().__init__(padre, fg_color="transparent")
-        _etiqueta(self, etiqueta).pack(fill="x")
+        self.etiqueta = _etiqueta(self, etiqueta)
+        self.etiqueta.pack(fill="x")
         self.caja = ctk.CTkEntry(self, width=ancho, height=e.ALTO_CONTROL,
                                  placeholder_text=ayuda)
         self.caja.pack(fill="x", pady=(2, 0))
+
+    def poner_etiqueta(self, texto):
+        """Cambia el texto de arriba (p. ej. al cambiar el modo de búsqueda)."""
+        self.etiqueta.configure(text=texto)
+
+    def poner_ayuda(self, texto):
+        """Cambia el texto gris de adentro, el que se ve con la caja vacía."""
+        self.caja.configure(placeholder_text=texto)
 
     def obtener(self):
         return self.caja.get().strip()
@@ -82,6 +91,14 @@ class CampoLista(ctk.CTkFrame):
                                     width=ancho, height=e.ALTO_CONTROL)
         self.caja.set("")
         self.caja.pack(fill="x", pady=(2, 0))
+
+    def poner_etiqueta(self, texto):
+        """Cambia el texto de arriba (p. ej. al cambiar el modo de búsqueda)."""
+        self.etiqueta.configure(text=texto)
+
+    def poner_ayuda(self, texto):
+        """Cambia el texto gris de adentro, el que se ve con la caja vacía."""
+        self.caja.configure(placeholder_text=texto)
 
     def obtener(self):
         return self.caja.get().strip()
