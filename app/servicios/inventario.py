@@ -182,6 +182,16 @@ def _numero_de_codigo(pieza):
     return len(pieza) > 1 and pieza.startswith("0")
 
 
+def _sin_guiones(texto):
+    return re.sub(r"[-\s]+", "", texto)
+
+
+def _numero_final(codigo):
+    """Los dígitos del final del código: «pan-934» -> «934»."""
+    final = re.search(r"(\d+)$", codigo)
+    return final.group(1) if final else ""
+
+
 def _solo_letras_y_numeros(palabra):
     """True si la palabra son letras, números, guiones o espacios y nada más.
 
@@ -205,8 +215,10 @@ def _parece_codigo(palabra):
 def coincide(texto, producto):
     """True si lo escrito encuentra a este producto. Reglas:
     - cada palabra escrita tiene que encontrarse (en cualquier orden);
-    - un NÚMERO tiene que ser un número completo del nombre o la categoría:
-      «0» encuentra «talla 0», pero no el 0 de «talla 10» ni los del código;
+    - si se escriben SOLO números, es el código: «934» o «93» encuentran
+      PAN-934; la talla se busca con su palabra («talla 0»);
+    - dentro de una frase, un número tiene que ser un número completo del
+      nombre: «bebe 0» encuentra «talla 0», pero no el 0 de «talla 10»;
     - los dígitos de un código lo encuentran solo a él («437» -> PAN-437),
       y un número con ceros adelante siempre es código, nunca talla;
     - una palabra encuentra las palabras que EMPIEZAN así: «pantal» encuentra
@@ -215,8 +227,14 @@ def coincide(texto, producto):
       «POL-001» trae ese producto y ninguno más, aunque otros nombres
       tengan un 1 suelto;
     - «de», «la», «el»… no cuentan."""
-    escrito = [w for w in normalizar(texto).split() if w not in _PALABRAS_VACIAS]
     codigo = normalizar(producto.codigo)
+    solo_numeros = normalizar(texto).strip()
+    if solo_numeros.isdigit():
+        # Solo números: es el código. Quien atiende teclea «934» (o «93»
+        # mientras lo piensa) y no quiere tallas, quiere ese producto.
+        # La talla se busca con su palabra: «talla 0».
+        return _numero_final(codigo).startswith(solo_numeros)
+    escrito = [w for w in normalizar(texto).split() if w not in _PALABRAS_VACIAS]
     palabras = _piezas(normalizar(f"{producto.nombre} {producto.categoria}"))
     numeros = {int(w) for w in palabras if w.isdigit()}
     letras = [w for w in palabras if not w.isdigit()] + _piezas(codigo)
@@ -239,7 +257,8 @@ def coincide(texto, producto):
             # Un código se busca SOLO contra el código. Si no, «POL-001» se
             # partía en «pol» y «001», y el 001 (que es 1) encontraba a
             # cualquier producto con un 1 en el nombre: «Polo … 20 al 1».
-            if not codigo.startswith(palabra):
+            # El guion no hace falta: «pan934» es lo mismo que «PAN-934».
+            if not _sin_guiones(codigo).startswith(_sin_guiones(palabra)):
                 return False
             continue
         piezas = _piezas(palabra)

@@ -101,6 +101,26 @@ class PruebasBusqueda(unittest.TestCase):
         self.assertEqual(self.nombres("boxer talla l"), ["Boxer caballero talla L"])
         self.assertEqual(self.nombres("2-4"), ["Calzón niña estampado 2-4 años"])
 
+    def test_solo_numeros_busca_el_codigo(self):
+        """Quien solo teclea números quiere el código, no la talla."""
+        pan0 = inventario.buscar_por_nombre("Pantalón de bebé talla 0")
+        numero = pan0.codigo.split("-")[1]
+        self.assertEqual(self.nombres(numero), [pan0.nombre])
+        # a medio escribir también encuentra (por el comienzo del número)
+        self.assertIn(pan0.nombre, self.nombres(numero[:2]))
+        self.assertIn(pan0.nombre, self.nombres(numero[:1]))
+        # y la talla se busca con su palabra, no con el número suelto
+        self.assertEqual(self.nombres("talla 0"), ["Pantalón de bebé talla 0"])
+
+    def test_el_codigo_se_escribe_con_guion_o_sin_el(self):
+        pan0 = inventario.buscar_por_nombre("Pantalón de bebé talla 0")
+        for escrito in (pan0.codigo, pan0.codigo.lower(),
+                        pan0.codigo.replace("-", ""),
+                        pan0.codigo.replace("-", " "),
+                        pan0.codigo.replace("-", "").lower()):
+            with self.subTest(escrito=escrito):
+                self.assertEqual(self.nombres(escrito), [pan0.nombre])
+
     def test_signos_raros_no_encuentran_nada(self):
         """«.........0» no debe traer la talla 0: los puntos cuentan."""
         self.assertEqual(self.nombres("........0"), [])
