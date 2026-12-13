@@ -427,7 +427,8 @@ class PantallaCompras(ctk.CTkFrame):
         texto = nombre or codigo
         coincidencias = []
         if self._mostrar_sugerencias and len(texto) >= 2:
-            coincidencias = inventario.buscar_productos(texto)[:MAX_SUGERENCIAS]
+            coincidencias = inventario.buscar_productos(
+                texto, modo=inventario.AMBOS)[:MAX_SUGERENCIAS]
         if coincidencias:
             self._sugerencias.cargar([
                 (p.id, (p.codigo, p.nombre, entero(p.stock)), "")

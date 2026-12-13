@@ -26,8 +26,8 @@ from app.interfaz import estilos as e
 from app.interfaz.clave_dueno import DialogoClaveDueno
 from app.interfaz.componentes import Alerta, Tabla, aviso, boton, confirmar
 from app.interfaz.dialogo_formulario import pedir_formulario
-from app.servicios import (accesos, escala, pestanas, respaldos, seguridad,
-                           tienda)
+from app.servicios import (accesos, escala, inventario, pestanas, respaldos,
+                           seguridad, tienda)
 
 _NINGUNA = "Sin clave (entra cualquiera)"
 _ADMIN = "Clave de administración"
@@ -72,6 +72,7 @@ class PantallaConfiguracion(ctk.CTkFrame):
         # que solo abre el dueño con Ctrl+Mayús+S (pide la clave de recuperación).
         self._zona = ctk.CTkFrame(self._cuerpo, fg_color="transparent")
         self._crear_tienda()
+        self._crear_busqueda()
         self._crear_tamano()
         self._crear_usuarios()
         self._crear_zona_oculta()
@@ -311,6 +312,49 @@ class PantallaConfiguracion(ctk.CTkFrame):
                 "Cambiar", accion,
                 texto=f"Solo cambia la clave que abre «{nombre}»."):
             self.alerta.mostrar(f"La clave de «{nombre}» se cambió.", "ok")
+
+    # ------------------------------------------------------------- búsqueda
+    def _crear_busqueda(self):
+        panel = ctk.CTkFrame(self._cuerpo, border_width=1,
+                             border_color=e.COLOR_BORDE)
+        panel.pack(fill="x", pady=(0, e.ESPACIO))
+        ctk.CTkLabel(panel, text="Búsqueda de productos", anchor="w",
+                     font=ctk.CTkFont(size=e.TAM_SUBTITULO, weight="bold")
+                     ).pack(fill="x", padx=16, pady=(14, 2))
+        ctk.CTkLabel(panel, anchor="w", justify="left", wraplength=760,
+                     text_color=e.COLOR_TEXTO_SUAVE,
+                     text="Dónde busca el buscador de Ventas y de Inventario. "
+                          "Buscar en una sola cosa trae menos resultados de más."
+                     ).pack(fill="x", padx=16, pady=(0, 8))
+        fila = ctk.CTkFrame(panel, fg_color="transparent")
+        fila.pack(fill="x", padx=16, pady=(0, 4))
+        self._modo_busqueda = ctk.StringVar(value=inventario.modo_busqueda())
+        for modo in inventario.MODOS_BUSQUEDA:
+            ctk.CTkRadioButton(
+                fila, text=inventario.NOMBRE_MODO[modo],
+                variable=self._modo_busqueda, value=modo,
+                command=lambda m=modo: self._cambiar_busqueda(m)
+            ).pack(side="left", padx=(0, 24))
+        self._nota_busqueda = ctk.CTkLabel(panel, text="", anchor="w",
+                                           justify="left", wraplength=760,
+                                           text_color=e.COLOR_TEXTO_SUAVE)
+        self._nota_busqueda.pack(fill="x", padx=16, pady=(0, 14))
+
+    def _cambiar_busqueda(self, modo):
+        try:
+            inventario.poner_modo_busqueda(modo)
+        except ValueError as error:
+            self.alerta.mostrar(str(error), "error")
+            return
+        self._cargar_busqueda()
+        self.alerta.mostrar(
+            f"La búsqueda de Ventas e Inventario ahora es "
+            f"«{inventario.NOMBRE_MODO[modo].lower()}».", "ok")
+
+    def _cargar_busqueda(self):
+        modo = inventario.modo_busqueda()
+        self._modo_busqueda.set(modo)
+        self._nota_busqueda.configure(text=inventario.AYUDA_MODO[modo])
 
     def _crear_tamano(self):
         panel = ctk.CTkFrame(self._cuerpo, border_width=1,
@@ -745,6 +789,7 @@ class PantallaConfiguracion(ctk.CTkFrame):
         """Se llama al abrir la pestaña."""
         self._cerrar_zona()
         self._cargar_tienda()
+        self._cargar_busqueda()
         self._cargar_pestanas()
         self._cargar_tamano()
         self._cargar_claves()

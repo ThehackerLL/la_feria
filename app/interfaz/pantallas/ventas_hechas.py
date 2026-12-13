@@ -406,7 +406,8 @@ class _DialogoCambiar(ctk.CTkToplevel):
 
     def _buscar(self):
         propio = self._linea["producto_id"]
-        encontrados = [p for p in inventario.buscar_productos(self.buscar.obtener())
+        encontrados = [p for p in inventario.buscar_productos(
+            self.buscar.obtener(), modo=inventario.AMBOS)
                        if p.id != propio and p.stock > 0][:30]
         self.lista.cargar([
             (p.id, (p.codigo, p.nombre, moneda(self._precio_de(p))), "")

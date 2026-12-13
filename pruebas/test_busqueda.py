@@ -136,3 +136,60 @@ class PruebasBusqueda(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PruebasModoDeBusqueda(unittest.TestCase):
+    """Configuración → Búsqueda: por código, por producto o por los dos."""
+
+    # Los mismos productos de arriba, sin repetir sus pruebas.
+    _crear_productos = PruebasBusqueda.setUp
+
+    def setUp(self):
+        self._base = config.DATOS_BASE
+        self._crear_productos()          # deja self._original y self.tmp
+        # El modo se guarda en ajustes.json, que vive en DATOS_BASE: se manda
+        # también a la carpeta temporal para no tocar el del proyecto.
+        config.DATOS_BASE = config.DATOS_DIR
+
+    def tearDown(self):
+        config.DATOS_BASE = self._base
+        config.DATOS_DIR, config.DB_PATH = self._original
+        self.tmp.cleanup()
+
+    def nombres(self, texto, modo=None):
+        return [p.nombre for p in inventario.buscar_productos(texto, modo=modo)]
+
+    def test_por_defecto_busca_en_los_dos(self):
+        self.assertEqual(inventario.modo_busqueda(), inventario.AMBOS)
+
+    def test_solo_codigo_no_mira_el_nombre(self):
+        pan0 = inventario.buscar_por_nombre("Pantalón de bebé talla 0")
+        inventario.poner_modo_busqueda(inventario.POR_CODIGO)
+        self.assertEqual(self.nombres(pan0.codigo), [pan0.nombre])
+        self.assertEqual(self.nombres(pan0.codigo.replace("-", "")), [pan0.nombre])
+        self.assertEqual(self.nombres("pantalon"), [])
+        self.assertEqual(self.nombres("talla 0"), [])
+
+    def test_solo_producto_no_mira_el_codigo(self):
+        pan0 = inventario.buscar_por_nombre("Pantalón de bebé talla 0")
+        inventario.poner_modo_busqueda(inventario.POR_PRODUCTO)
+        self.assertEqual(self.nombres("talla 0"), [pan0.nombre])
+        self.assertEqual(self.nombres(pan0.codigo), [])
+        self.assertEqual(self.nombres(pan0.codigo.split("-")[1]), [])
+        self.assertGreater(len(self.nombres("pantalon")), 1)
+
+    def test_el_modo_se_guarda_y_se_lee(self):
+        for modo in inventario.MODOS_BUSQUEDA:
+            inventario.poner_modo_busqueda(modo)
+            self.assertEqual(inventario.modo_busqueda(), modo)
+        with self.assertRaises(ValueError):
+            inventario.poner_modo_busqueda("cualquier cosa")
+
+    def test_las_otras_pantallas_buscan_siempre_en_los_dos(self):
+        """Compras y «Cambiar producto» pasan modo=AMBOS a propósito."""
+        pan0 = inventario.buscar_por_nombre("Pantalón de bebé talla 0")
+        inventario.poner_modo_busqueda(inventario.POR_CODIGO)
+        self.assertEqual(self.nombres("talla 0", modo=inventario.AMBOS),
+                         [pan0.nombre])
+        self.assertEqual(self.nombres(pan0.codigo, modo=inventario.AMBOS),
+                         [pan0.nombre])

@@ -166,6 +166,19 @@ def buscar_existente(codigo="", nombre="", incluir_inactivos=True, con=None):
 # Palabras de enlace que no ayudan a encontrar nada («pantalón DE bebé»)
 DIGITOS_CODIGO = 3     # «POL-052»: 3 cifras alcanzan para 999 productos
 
+# Dónde busca el buscador de Ventas e Inventario (Configuración → Búsqueda).
+POR_CODIGO, POR_PRODUCTO, AMBOS = "codigo", "producto", "ambos"
+MODOS_BUSQUEDA = (POR_CODIGO, POR_PRODUCTO, AMBOS)
+NOMBRE_MODO = {POR_CODIGO: "Por código", POR_PRODUCTO: "Por producto",
+               AMBOS: "Por código y producto"}
+AYUDA_MODO = {
+    POR_CODIGO: "Se escribe el código: 934, pan934, PAN-934. Lo más rápido "
+                "si tu gente se sabe los códigos.",
+    POR_PRODUCTO: "Se escribe el nombre: polo básico, talla 0, calzón niña.",
+    AMBOS: "Se puede escribir cualquiera de los dos. Es como viene de fábrica.",
+}
+_CLAVE_MODO = "busqueda_productos"
+
 _PALABRAS_VACIAS = {"de", "del", "la", "las", "el", "los", "y"}
 
 
@@ -215,8 +228,14 @@ def _parece_codigo(palabra):
             and any(c.isdigit() for c in palabra))
 
 
-def coincide(texto, producto):
-    """True si lo escrito encuentra a este producto. Reglas:
+def coincide(texto, producto, modo=AMBOS):
+    """True si lo escrito encuentra a este producto.
+
+    `modo` dice dónde mirar: solo el código, solo el producto (nombre y
+    categoría) o las dos cosas. Se elige en Configuración y vale para Ventas
+    e Inventario; el resto del programa busca siempre en las dos.
+
+    Reglas (cuando el modo las deja):
     - cada palabra escrita tiene que encontrarse (en cualquier orden);
     - si se escriben SOLO números, es el código: «934» o «93» encuentran
       PAN-934; la talla se busca con su palabra («talla 0»);
@@ -230,19 +249,25 @@ def coincide(texto, producto):
       «POL-001» trae ese producto y ninguno más, aunque otros nombres
       tengan un 1 suelto;
     - «de», «la», «el»… no cuentan."""
+    por_codigo = modo in (POR_CODIGO, AMBOS)
+    por_producto = modo in (POR_PRODUCTO, AMBOS)
     codigo = normalizar(producto.codigo)
+    numeros_codigo = [p for p in _piezas(codigo) if p.isdigit()] if por_codigo else []
+
     solo_numeros = normalizar(texto).strip()
-    if solo_numeros.isdigit():
+    if solo_numeros.isdigit() and por_codigo:
         # Solo números: es el código. Quien atiende teclea «934» (o «93»
         # mientras lo piensa) y no quiere tallas, quiere ese producto.
         # La talla se busca con su palabra: «talla 0».
         return _numero_final(codigo).startswith(solo_numeros)
-    escrito = [w for w in normalizar(texto).split() if w not in _PALABRAS_VACIAS]
-    palabras = _piezas(normalizar(f"{producto.nombre} {producto.categoria}"))
-    numeros = {int(w) for w in palabras if w.isdigit()}
-    letras = [w for w in palabras if not w.isdigit()] + _piezas(codigo)
 
-    numeros_codigo = [p for p in _piezas(codigo) if p.isdigit()]
+    escrito = [w for w in normalizar(texto).split() if w not in _PALABRAS_VACIAS]
+    palabras = (_piezas(normalizar(f"{producto.nombre} {producto.categoria}"))
+                if por_producto else [])
+    numeros = {int(w) for w in palabras if w.isdigit()}
+    letras = [w for w in palabras if not w.isdigit()]
+    if por_codigo:
+        letras += _piezas(codigo)
 
     def encuentra(pieza):
         if pieza.isdigit():
@@ -261,6 +286,8 @@ def coincide(texto, producto):
             # partía en «pol» y «001», y el 001 (que es 1) encontraba a
             # cualquier producto con un 1 en el nombre: «Polo … 20 al 1».
             # El guion no hace falta: «pan934» es lo mismo que «PAN-934».
+            if not por_codigo:
+                return False
             if not _sin_guiones(codigo).startswith(_sin_guiones(palabra)):
                 return False
             continue
@@ -270,8 +297,36 @@ def coincide(texto, producto):
     return True
 
 
-def buscar_productos(texto="", solo_bajo_stock=False, con=None):
-    """Lista productos activos que coinciden con lo escrito (ver coincide())."""
+def modo_busqueda():
+    """Dónde busca el buscador de Ventas e Inventario en esta PC.
+
+    Se guarda en ajustes.json, igual que las pestañas ocultas: es de cada
+    computadora y restaurar un respaldo no lo cambia.
+    """
+    from app.servicios import respaldos
+    guardado = respaldos.leer_ajustes().get(_CLAVE_MODO)
+    return guardado if guardado in MODOS_BUSQUEDA else AMBOS
+
+
+def poner_modo_busqueda(modo):
+    """Cambia dónde busca Ventas e Inventario. Devuelve el modo guardado."""
+    if modo not in MODOS_BUSQUEDA:
+        raise ValueError("Elige por código, por producto o por los dos.")
+    from app.servicios import respaldos
+    ajustes = respaldos.leer_ajustes()
+    ajustes[_CLAVE_MODO] = modo
+    respaldos.guardar_ajustes(ajustes)
+    return modo
+
+
+def buscar_productos(texto="", solo_bajo_stock=False, con=None, modo=None):
+    """Lista productos activos que coinciden con lo escrito (ver coincide()).
+
+    modo None = el elegido en Configuración (Ventas e Inventario). Las demás
+    pantallas pasan `modo=AMBOS` para buscar siempre en las dos cosas.
+    """
+    if modo is None:
+        modo = modo_busqueda()
     with _usar(con) as c:
         filas = c.execute(f"SELECT {COLUMNAS} FROM productos WHERE activo = 1 "
                           "ORDER BY categoria, codigo").fetchall()
@@ -280,7 +335,7 @@ def buscar_productos(texto="", solo_bajo_stock=False, con=None):
         p = _a_producto(fila)
         if solo_bajo_stock and not p.bajo_stock:
             continue
-        if coincide(texto, p):
+        if coincide(texto, p, modo):
             resultado.append(p)
     return resultado
 
