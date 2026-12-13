@@ -1,4 +1,5 @@
 """Lógica de productos y stock."""
+import random
 import re
 import unicodedata
 from contextlib import contextmanager
@@ -86,18 +87,36 @@ def prefijo_categoria(categoria):
     return (letras[:3] or "GEN").ljust(3, "X")
 
 
+def _numeros_usados(con):
+    """Los números que ya tiene algún producto, ocultos incluidos."""
+    usados = set()
+    for fila in con.execute("SELECT codigo FROM productos"):
+        final = re.search(r"(\d+)$", fila["codigo"])
+        if final:
+            usados.add(int(final.group(1)))
+    return usados
+
+
+def _digitos_necesarios(cuantos_usados):
+    """3 cifras alcanzan para 999 productos; si se llena, se usa una más."""
+    digitos = DIGITOS_CODIGO
+    while cuantos_usados >= 10 ** digitos - 1:
+        digitos += 1
+    return digitos
+
+
 def _generar_codigo(con, categoria):
-    """Siguiente código libre de la categoría. Cuenta también los quitados."""
+    """Un código libre para la categoría: PREFIJO + un número AL AZAR.
+
+    El número es único entre TODOS los productos (no por familia), así
+    escribir solo los dígitos en el buscador lleva a un único producto. Al
+    azar y no correlativo: el número no dice nada, solo identifica.
+    """
     prefijo = prefijo_categoria(categoria)
-    filas = con.execute("SELECT codigo FROM productos WHERE codigo LIKE ?",
-                        (prefijo + "-%",)).fetchall()
-    mayor = 0
-    for fila in filas:
-        m = re.fullmatch(re.escape(prefijo) + r"-(\d+)", fila["codigo"],
-                         re.IGNORECASE)
-        if m:
-            mayor = max(mayor, int(m.group(1)))
-    return f"{prefijo}-{mayor + 1:03d}"
+    usados = _numeros_usados(con)
+    digitos = _digitos_necesarios(len(usados))
+    libres = [n for n in range(1, 10 ** digitos) if n not in usados]
+    return f"{prefijo}-{random.choice(libres):0{digitos}d}"
 
 
 def generar_codigo(categoria):
@@ -142,6 +161,8 @@ def buscar_existente(codigo="", nombre="", incluir_inactivos=True, con=None):
 
 
 # Palabras de enlace que no ayudan a encontrar nada («pantalón DE bebé»)
+DIGITOS_CODIGO = 3     # «POL-052»: 3 cifras alcanzan para 999 productos
+
 _PALABRAS_VACIAS = {"de", "del", "la", "las", "el", "los", "y"}
 
 
@@ -175,8 +196,8 @@ def coincide(texto, producto):
     - cada palabra escrita tiene que encontrarse (en cualquier orden);
     - un NÚMERO tiene que ser un número completo del nombre o la categoría:
       «0» encuentra «talla 0», pero no el 0 de «talla 10» ni los del código;
-    - un número con ceros adelante es parte de un código, no una talla:
-      «002» encuentra los códigos que terminan en 002, no la talla 2;
+    - los dígitos de un código lo encuentran solo a él («437» -> PAN-437),
+      y un número con ceros adelante siempre es código, nunca talla;
     - una palabra encuentra las palabras que EMPIEZAN así: «pantal» encuentra
       «Pantalón», «bebe» encuentra «bebé» (no trozos del medio);
     - lo que mezcla letras y números es un CÓDIGO y solo busca en el código:
@@ -193,7 +214,9 @@ def coincide(texto, producto):
 
     def encuentra(pieza):
         if pieza.isdigit():
-            if _numero_de_codigo(pieza):
+            if pieza in numeros_codigo:
+                return True                  # son los dígitos de su código
+            if _numero_de_codigo(pieza):     # con ceros adelante: solo código
                 return any(n.startswith(pieza) for n in numeros_codigo)
             return int(pieza) in numeros
         return any(w.startswith(pieza) for w in letras)
@@ -270,7 +293,12 @@ def _validar(nombre, categoria, costo, precio_unidad, precio_mayor,
 def crear_producto(nombre, categoria, costo=0, precio_unidad=0, precio_mayor=0,
                    stock=0, stock_minimo=None, codigo="", con=None,
                    mayor_por=POR_DOCENA):
-    """Crea un producto. Si no se da código, se genera uno automático."""
+    """Crea un producto. Si no se da código, se genera uno automático.
+
+    Si había un producto quitado con el mismo nombre, NO se revive: el que se
+    crea es un producto nuevo, con su propio código. El viejo se queda oculto
+    con sus ventas.
+    """
     mayor_por = _modo(mayor_por)
     if stock_minimo is None:
         stock_minimo = config.STOCK_MINIMO_DEFECTO
@@ -282,17 +310,11 @@ def crear_producto(nombre, categoria, costo=0, precio_unidad=0, precio_mayor=0,
             raise ValueError(f"Ya existe un producto con ese nombre: "
                              f"{repetido.codigo}.")
         categoria = _categoria_canonica(c, categoria)
-        if repetido:
-            # Estaba quitado pero tiene ventas o compras (por eso no se borró):
-            # vuelve con los datos nuevos y su mismo código, y su historial
-            # sigue unido a él.
-            c.execute(
-                "UPDATE productos SET categoria=?, nombre=?, costo=?, "
-                "precio_unidad=?, precio_mayor=?, stock=?, stock_minimo=?, "
-                "mayor_por=?, activo=1 WHERE id=?",
-                (categoria, nombre, costo, precio_unidad, precio_mayor, stock,
-                 stock_minimo, mayor_por, repetido.id))
-            return _obtener(c, repetido.id)
+        if repetido and not tiene_historial(repetido.id, con=c):
+            _borrar(c, repetido.id)          # quitado y sin historial: estorba
+        # Si el repetido está quitado pero tiene ventas, se queda donde está:
+        # este producto nuevo es otro, con su propio código. Antes revivía al
+        # viejo, y aparecía un producto «nuevo» con ventas de hace meses.
         codigo = (codigo or "").strip().upper() or _generar_codigo(c, categoria)
         if c.execute("SELECT 1 FROM productos WHERE codigo = ?",
                      (codigo,)).fetchone():
@@ -325,13 +347,8 @@ def actualizar_producto(producto_id, nombre, categoria, costo, precio_unidad,
         if repetido and repetido.activo:
             raise ValueError(f"Ya existe otro producto con ese nombre: "
                              f"{repetido.codigo}.")
-        if repetido and tiene_historial(repetido.id, con=c):
-            raise ValueError(
-                f"Hay un producto quitado con ese nombre ({repetido.codigo}) que "
-                "tiene ventas anteriores. Para recuperarlo, créalo con «Nuevo» "
-                "usando ese nombre: vuelve con sus ventas y su código.")
-        if repetido:                         # quitado y sin historial: estorba
-            _borrar(c, repetido.id)
+        if repetido and not tiene_historial(repetido.id, con=c):
+            _borrar(c, repetido.id)          # quitado y sin historial: estorba
         categoria = _categoria_canonica(c, categoria)
         codigo = (codigo or "").strip().upper() or actual.codigo
         otro = c.execute("SELECT 1 FROM productos WHERE codigo = ? AND id != ?",

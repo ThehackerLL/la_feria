@@ -59,10 +59,14 @@ class PruebasBusqueda(unittest.TestCase):
         self.assertEqual(self.nombres("pantalon de bebe talla 8"),
                          self.nombres("pantalon bebe talla 8"))
 
-    def test_codigo_completo_y_su_comienzo(self):
+    def test_codigo_completo_trae_solo_ese(self):
         codigo = inventario.buscar_por_nombre("Pantalón de bebé talla 10").codigo
         self.assertEqual(self.nombres(codigo), ["Pantalón de bebé talla 10"])
-        self.assertGreater(len(self.nombres(codigo[:-1])), 1)
+        self.assertEqual(self.nombres(codigo.lower()),
+                         ["Pantalón de bebé talla 10"])
+        # El prefijo solo (sin número) trae a toda la familia
+        prefijo = codigo.split("-")[0]
+        self.assertGreater(len(self.nombres(prefijo)), 1)
 
     def test_el_codigo_no_trae_otros_con_ese_numero_en_el_nombre(self):
         """«POL-001» trae ese y nada más, aunque otros nombres lleven un 1."""
@@ -86,12 +90,10 @@ class PruebasBusqueda(unittest.TestCase):
 
     def test_un_numero_con_ceros_adelante_es_un_codigo(self):
         """«002» busca códigos, no la talla 2: nadie escribe «talla 002»."""
-        dos = self.nombres("002")
-        self.assertTrue(dos, "debería encontrar los códigos que terminan en 002")
-        for nombre in dos:
-            self.assertIn("-002", inventario.buscar_por_nombre(nombre).codigo)
-        # La talla 2 se sigue buscando escribiendo 2, no 002
-        self.assertNotIn("Pantalón de bebé talla 2", dos)
+        dos = inventario.buscar_por_nombre("Pantalón de bebé talla 2")
+        numero = dos.codigo.split("-")[1]          # los dígitos de su código
+        self.assertEqual(self.nombres(numero), ["Pantalón de bebé talla 2"])
+        # La talla 2 se sigue buscando escribiendo 2, no sus dígitos
         self.assertIn("Pantalón de bebé talla 2", self.nombres("talla 2"))
 
     def test_tallas_con_letras_y_rangos(self):
