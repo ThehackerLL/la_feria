@@ -1,9 +1,9 @@
 ; Instalador de Sistema POS (La Feria) - Inno Setup 6
 ; Antes de compilar, ejecuta construir.bat (crea dist\SistemaPOS).
-; Resultado: instalador\Instalar_LaFeria.exe
+; Resultado: instalador\Instalar-Vigilancia-POS.exe
 
 #define NombrePrograma "Sistema POS"
-#define Version "1.1"
+#define Version "1.2"
 #define Exe "SistemaPOS.exe"
 
 [Setup]
@@ -17,7 +17,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 OutputDir=instalador
-OutputBaseFilename=Instalar_LaFeria
+OutputBaseFilename=Instalar-Vigilancia-POS
 SetupIconFile=recursos\icono.ico
 UninstallDisplayIcon={app}\{#Exe}
 Compression=lzma2

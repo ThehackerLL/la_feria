@@ -215,14 +215,14 @@ def _numero_final(codigo):
 
 
 def _solo_letras_y_numeros(palabra):
-    """True si la palabra son letras, números, guiones o espacios y nada más.
+    """True si la palabra son letras y números (los guiones no estorban).
 
     Los guiones se aceptan porque los llevan los códigos («POL-001») y las
     tallas en rango («2-4»). Cualquier otro signo (puntos, comas, #…) hace
     que no encuentre nada: si no, «.........0» tiraba los puntos y buscaba
     el 0 como si no se hubiera escrito nada raro.
     """
-    return bool(re.fullmatch(r"[a-z0-9ñ]+", re.sub(r"[-\s]+", "", palabra)))
+    return bool(re.fullmatch(r"[a-z0-9ñ]+", _sin_guiones(palabra)))
 
 
 def _parece_codigo(palabra):
@@ -285,6 +285,10 @@ def coincide(texto, producto, modo=AMBOS):
         return any(w.startswith(pieza) for w in letras)
 
     for palabra in escrito:
+        if not _sin_guiones(palabra):
+            # Un guion suelto, de los que separan nombres como «Polo Basico
+            # - Peinado». No dice nada: se pasa por alto, como «de» o «la».
+            continue
         if not _solo_letras_y_numeros(palabra):
             return False                   # escribió signos raros
         if _parece_codigo(palabra):

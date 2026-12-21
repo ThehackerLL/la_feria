@@ -54,7 +54,17 @@ class Campo(ctk.CTkFrame):
         self.etiqueta.configure(text=texto)
 
     def poner_ayuda(self, texto):
-        """Cambia el texto gris de adentro, el que se ve con la caja vacía."""
+        """Cambia el texto gris de adentro, el que se ve con la caja vacía.
+
+        Solo si de verdad cambia. CustomTkinter, al cambiarle la ayuda a una
+        caja vacía, ESCRIBE ese texto adentro como si alguien lo hubiera
+        tecleado: la caja muestra «Código, nombre o categoría», lo que se
+        escriba después se le pega detrás y el programa lee la caja vacía.
+        Como esto se llama cada vez que se refresca la pantalla (y eso pasa
+        con cada tecla), rompía la búsqueda apenas se borraba lo escrito.
+        """
+        if self.caja.cget("placeholder_text") == texto:
+            return
         self.caja.configure(placeholder_text=texto)
 
     def obtener(self):
@@ -97,7 +107,17 @@ class CampoLista(ctk.CTkFrame):
         self.etiqueta.configure(text=texto)
 
     def poner_ayuda(self, texto):
-        """Cambia el texto gris de adentro, el que se ve con la caja vacía."""
+        """Cambia el texto gris de adentro, el que se ve con la caja vacía.
+
+        Solo si de verdad cambia. CustomTkinter, al cambiarle la ayuda a una
+        caja vacía, ESCRIBE ese texto adentro como si alguien lo hubiera
+        tecleado: la caja muestra «Código, nombre o categoría», lo que se
+        escriba después se le pega detrás y el programa lee la caja vacía.
+        Como esto se llama cada vez que se refresca la pantalla (y eso pasa
+        con cada tecla), rompía la búsqueda apenas se borraba lo escrito.
+        """
+        if self.caja.cget("placeholder_text") == texto:
+            return
         self.caja.configure(placeholder_text=texto)
 
     def obtener(self):

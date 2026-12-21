@@ -188,6 +188,8 @@ class PantallaVentas(ctk.CTkFrame):
         self._espera = []          # ventas en espera (solo en memoria)
         self._envio = None         # datos del envío de esta venta (None = sin envío)
         self._aviso_descuento = ""  # el error del descuento que se ve arriba
+        self._marcando = False      # moviéndose por la lista con las flechas
+        self._ultimo_buscado = None  # lo último que se buscó (ver _buscar)
         # La primera tarjeta mide lo mismo que el panel de abajo, para que la
         # columna de la izquierda quede alineada en cualquier tamaño de ventana.
         self._franja = FranjaIndicadores(self, ancho_primera=ANCHO_PANEL)
@@ -201,7 +203,7 @@ class PantallaVentas(ctk.CTkFrame):
         self._crear_buscador(cuerpo)
         self._crear_venta(cuerpo)
         self._dibujar_lineas()
-        self._buscar()
+        self._buscar(forzar=True)
         self._mostrar_cliente()
         self._mostrar_envio()
         self._actualizar_espera()
@@ -241,6 +243,10 @@ class PantallaVentas(ctk.CTkFrame):
                            padx=16, pady=4)
         self.f_buscar.al_escribir(self._buscar)
         self.f_buscar.al_enter(self._elegir_primero)
+        # Flechas: se recorre la lista sin soltar el teclado ni mover la mano
+        # al mouse. El cursor se queda escribiendo en el buscador.
+        self.f_buscar.caja.bind("<Down>", lambda _ev: self._mover_en_lista(1))
+        self.f_buscar.caja.bind("<Up>", lambda _ev: self._mover_en_lista(-1))
 
         self._lista = Tabla(panel, COLUMNAS_BUSQUEDA, alto=FILAS_LISTA)
         # La barra de desplazamiento pide 200 px de alto: se acorta para que
@@ -464,7 +470,7 @@ class PantallaVentas(ctk.CTkFrame):
             if self._producto is None or not self._producto.activo:
                 self._producto = None
         self._poner_etiqueta_buscador()
-        self._buscar()
+        self._buscar(forzar=True)        # el stock pudo cambiar en otra pestaña
         self._mostrar_elegido()
         self._franja.refrescar()
         # Al cambiar de pestaña el aviso flotante se esconde solo: si el
@@ -478,8 +484,18 @@ class PantallaVentas(ctk.CTkFrame):
         self.f_buscar.poner_etiqueta(inventario.ETIQUETA_BUSCADOR[modo])
         self.f_buscar.poner_ayuda(inventario.AYUDA_BUSCADOR[modo])
 
-    def _buscar(self):
+    def _buscar(self, forzar=False):
+        """Rehace la lista de resultados con lo que hay escrito.
+
+        Se llama al soltar CUALQUIER tecla, también las flechas. Si lo
+        escrito no cambió no se rehace la lista: rehacerla borraba la fila
+        marcada con ↓, así que la marca volvía siempre a la primera y no
+        se podía bajar. `forzar` es para cuando el stock pudo cambiar.
+        """
         texto = self.f_buscar.obtener()
+        if not forzar and texto == self._ultimo_buscado:
+            return
+        self._ultimo_buscado = texto
         coincidencias = inventario.buscar_productos(texto)[:MAX_BUSQUEDA]
         self._lista.cargar([
             (p.id, (p.codigo, p.nombre, entero(p.stock),
@@ -505,6 +521,10 @@ class PantallaVentas(ctk.CTkFrame):
             if self._lineas:
                 self._cobrar()
             return
+        marcada = self._lista.seleccionado()
+        if marcada is not None:              # la que se marcó con las flechas
+            self._elegir_marcada(marcada)
+            return
         texto = self.f_buscar.obtener().upper()
         productos = inventario.buscar_productos(self.f_buscar.obtener())
         if not productos:
@@ -512,7 +532,40 @@ class PantallaVentas(ctk.CTkFrame):
         exacto = [p for p in productos if p.codigo == texto]
         self._tomar((exacto or productos)[0])
 
+    def _elegir_marcada(self, id_):
+        producto = inventario.obtener_producto(int(id_))
+        if producto is not None:
+            self._tomar(producto)
+
+    def _mover_en_lista(self, paso):
+        """Baja o sube por los resultados con las flechas del teclado.
+
+        Solo MARCA la fila: el producto se toma con Enter. Si lo tomara al
+        marcarlo, el cursor saltaría a Cantidad y la flecha siguiente ya no
+        movería la lista.
+        """
+        filas = self._lista.arbol.get_children()
+        if not filas:
+            return "break"
+        elegida = self._lista.seleccionado()
+        if elegida in filas:
+            donde = min(max(filas.index(elegida) + paso, 0), len(filas) - 1)
+        else:
+            donde = 0 if paso > 0 else len(filas) - 1
+        self._marcando = True
+        self._lista.arbol.selection_set(filas[donde])
+        self._lista.arbol.see(filas[donde])
+        # El aviso de «fila elegida» llega como evento, antes que esto:
+        # por eso la marca se levanta recién cuando Tk queda libre.
+        self.after_idle(self._fin_de_la_marca)
+        return "break"                       # que la flecha no mueva el cursor
+
+    def _fin_de_la_marca(self):
+        self._marcando = False
+
     def _elegir(self, id_):
+        if getattr(self, "_marcando", False):
+            return                           # se está marcando con las flechas
         producto = inventario.obtener_producto(int(id_))
         if producto is not None:
             self._tomar(producto)
@@ -594,7 +647,7 @@ class PantallaVentas(ctk.CTkFrame):
         self._reiniciar_modo()
         self._tipo_elegido = "unidad"
         self._marcar_tipo()
-        self._buscar()
+        self._buscar(forzar=True)
         self._lista.quitar_seleccion()
         self._mostrar_elegido()
         self.f_buscar.foco()

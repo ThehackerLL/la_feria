@@ -125,6 +125,15 @@ class PruebasBusqueda(unittest.TestCase):
             with self.subTest(escrito=escrito):
                 self.assertEqual(self.nombres(escrito), [pan0.nombre])
 
+    def test_nombres_con_guion_se_encuentran_escribiendolos(self):
+        """«Polo Basico - Peinado»: el guion suelto no debe tapar el nombre."""
+        inventario.crear_producto("Polo Basico - Peinado", "Polos", costo=12,
+                                  precio_unidad=25, precio_mayor=18, stock=9)
+        for escrito in ("Polo Basico - Peinado", "polo basico - peinado",
+                        "polo - peinado", "peinado", "polo basico peinado"):
+            with self.subTest(escrito=escrito):
+                self.assertIn("Polo Basico - Peinado", self.nombres(escrito))
+
     def test_signos_raros_no_encuentran_nada(self):
         """«.........0» no debe traer la talla 0: los puntos cuentan."""
         self.assertEqual(self.nombres("........0"), [])
